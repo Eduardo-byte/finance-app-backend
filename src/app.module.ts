@@ -1,8 +1,18 @@
-import { Module } from '@nestjs/common';
+import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { SupabaseModule } from 'src/module/supabase.module';
-import { ConfigModule } from "@nestjs/config";
 import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from './module/user.module';
+import { AccountsModule } from './module/accounts.module';
+import { TransactionsModule } from './module/transactions.module';
+import { CategoriesModule } from './module/categories.module';
+import { BudgetsModule } from './module/budgets.module';
+import { AnalyticsModule } from './module/analytics.module';
+import { AiModule } from './module/ai.module';
+import { DashboardModule } from './module/dashboard.module';
+import { AiChatModule } from './module/ai-chat.module';
+import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
+import { DatabaseController } from './controllers/database.controller';
 
 @Module({
   imports: [
@@ -10,6 +20,19 @@ import { UserModule } from './module/user.module';
     SupabaseModule,
     AuthModule,
     UserModule,
+    AccountsModule,
+    TransactionsModule,
+    CategoriesModule,
+    BudgetsModule,
+    AnalyticsModule,
+    AiModule,
+    DashboardModule,
+    AiChatModule,
   ],
+  controllers: [DatabaseController],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(RequestLoggerMiddleware).forRoutes('*');
+  }
+}
