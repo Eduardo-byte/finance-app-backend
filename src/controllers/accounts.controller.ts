@@ -9,13 +9,22 @@ import {
   UseGuards,
   Req,
 } from '@nestjs/common';
+import { Request } from 'express';
+import { User } from '@supabase/supabase-js';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { AccountsService } from 'src/services/accounts.service';
+
+export interface AuthenticatedRequest extends Request {
+  user: User;
+  token: string;
+}
 
 @UseGuards(AuthGuard)
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) {}
+  constructor(private readonly accountsService: AccountsService) {
+    // Initialized
+  }
 
   @Get()
   async getAll() {
@@ -23,17 +32,24 @@ export class AccountsController {
   }
 
   @Post()
-  async create(@Body() body: any, @Req() req: any) {
+  async create(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.accountsService.create(body, req.user.id);
   }
 
   @Put()
-  async update(@Query('id') id: string, @Body() body: any, @Req() req: any) {
+  async update(
+    @Query('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.accountsService.update(id, body, req.user.id);
   }
 
   @Delete()
-  async delete(@Query('id') id: string, @Req() req: any) {
+  async delete(@Query('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.accountsService.delete(id, req.user.id);
   }
 }

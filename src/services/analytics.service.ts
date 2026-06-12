@@ -1,9 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 
+interface AnalyticsTransaction {
+  amount: number;
+  type: string;
+  expense_nature?: string | null;
+  categories:
+    | {
+        name: string;
+        icon?: string;
+      }
+    | { name: string; icon?: string }[]
+    | null;
+}
+
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) {
+    // Initialized
+  }
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -24,13 +39,15 @@ export class AnalyticsService {
       1,
     ).toISOString();
 
-    const { data: categoryData, error: categoryError } = await this.getClient()
+    const { data, error: categoryError } = await this.getClient()
       .from('transactions')
       .select('amount, type, expense_nature, categories(name, icon)')
       .gte('date', startDate)
       .lt('date', endDate);
 
     if (categoryError) throw categoryError;
+
+    const categoryData = data as AnalyticsTransaction[] | null;
 
     const byCategoryMap: Record<string, { value: number; color?: string }> = {};
     const byNatureMap: Record<string, { value: number; color?: string }> = {};
@@ -51,10 +68,8 @@ export class AnalyticsService {
 
     categoryData?.forEach((t) => {
       if (t.type === 'expense') {
-        const cat = t.categories as unknown as {
-          name: string;
-          icon?: string;
-        } | null;
+        const catRaw = t.categories;
+        const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
         const catName = cat?.name || 'Uncategorized';
         if (!byCategoryMap[catName]) {
           byCategoryMap[catName] = {
@@ -80,18 +95,18 @@ export class AnalyticsService {
     });
 
     const categoryList = Object.entries(byCategoryMap)
-      .map(([name, data]) => ({
+      .map(([name, dataItem]) => ({
         name,
-        value: data.value,
-        color: data.color,
+        value: dataItem.value,
+        color: dataItem.color,
       }))
       .sort((a, b) => b.value - a.value);
 
     const natureList = Object.entries(byNatureMap)
-      .map(([name, data]) => ({
+      .map(([name, dataItem]) => ({
         name,
-        value: data.value,
-        color: data.color,
+        value: dataItem.value,
+        color: dataItem.color,
       }))
       .sort((a, b) => b.value - a.value);
 

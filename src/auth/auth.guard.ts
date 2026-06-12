@@ -4,11 +4,17 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createClient } from '@supabase/supabase-js';
+import { Request } from 'express';
+import { createClient, User } from '@supabase/supabase-js';
+
+export interface AuthenticatedRequest extends Request {
+  user?: User;
+  token?: string;
+}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private supabase;
+  private supabase: ReturnType<typeof createClient>;
 
   constructor() {
     const url = process.env.SUPABASE_URL;
@@ -24,7 +30,7 @@ export class AuthGuard implements CanActivate {
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const token = this.extractTokenFromHeader(request);
 
     if (!token) {
@@ -42,8 +48,8 @@ export class AuthGuard implements CanActivate {
       }
 
       // Attach the authenticated user and token to the request object
-      request['user'] = user;
-      request['token'] = token;
+      request.user = user;
+      request.token = token;
       return true;
     } catch (err) {
       throw new UnauthorizedException(
@@ -52,8 +58,10 @@ export class AuthGuard implements CanActivate {
     }
   }
 
-  private extractTokenFromHeader(request: any): string | undefined {
-    const [type, token] = request.headers.authorization?.split(' ') ?? [];
+  private extractTokenFromHeader(request: Request): string | undefined {
+    const authHeader = request.headers.authorization;
+    if (!authHeader) return undefined;
+    const [type, token] = authHeader.split(' ');
     return type === 'Bearer' ? token : undefined;
   }
 }

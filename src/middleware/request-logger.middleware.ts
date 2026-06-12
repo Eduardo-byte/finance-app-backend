@@ -4,29 +4,39 @@ import { v4 as uuidv4 } from 'uuid';
 import * as jwt from 'jsonwebtoken';
 import { log } from '../utils/logger';
 
+export interface TracedRequest extends Request {
+  requestId?: string;
+  correlationId?: string;
+}
+
 @Injectable()
 export class RequestLoggerMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction) {
+    const tracedReq = req as TracedRequest;
     const requestId = uuidv4();
     const correlationId =
-      (req.headers['x-correlation-id'] as string) || uuidv4();
+      (tracedReq.headers['x-correlation-id'] as string) || uuidv4();
     const startTime = Date.now();
 
     // Attach tracing to Request
-    (req as any).requestId = requestId;
-    (req as any).correlationId = correlationId;
+    tracedReq.requestId = requestId;
+    tracedReq.correlationId = correlationId;
 
     // Helper to extract JWT payload context if authenticated
     const getUserInfo = () => {
       if (
-        req.headers.authorization &&
-        req.headers.authorization.startsWith('Bearer ')
+        tracedReq.headers.authorization &&
+        tracedReq.headers.authorization.startsWith('Bearer ')
       ) {
         try {
-          const token = req.headers.authorization.substring(7);
-          const payload = jwt.decode(token) as any;
-          return payload?.email || payload?.sub || 'authenticated-user';
-        } catch (err) {
+          const token = tracedReq.headers.authorization.substring(7);
+          const payload = jwt.decode(token) as jwt.JwtPayload | null;
+          return (
+            (payload?.email as string | undefined) ||
+            payload?.sub ||
+            'authenticated-user'
+          );
+        } catch {
           // Ignore decoding error
         }
       }
@@ -39,10 +49,10 @@ export class RequestLoggerMiddleware implements NestMiddleware {
 requestId    : ${requestId}
 correlationId: ${correlationId}
 userId       : ${getUserInfo()}
-URI          : ${req.protocol}://${req.get('host')}${req.originalUrl}
-Method       : ${req.method}
-Headers      : ${JSON.stringify(req.headers)}
-Request body : ${JSON.stringify(req.body)}
+URI          : ${tracedReq.protocol}://${tracedReq.get('host')}${tracedReq.originalUrl}
+Method       : ${tracedReq.method}
+Headers      : ${JSON.stringify(tracedReq.headers)}
+Request body : ${JSON.stringify(tracedReq.body)}
 ================================================== REQUEST END ==================================================
 `;
       log.info(requestBegin);
@@ -52,10 +62,10 @@ Request body : ${JSON.stringify(req.body)}
 
     // Capture Response Send
     const oldSend = res.send;
-    res.send = function (data) {
+    res.send = function (this: Response, body?: unknown): Response {
       const duration = Date.now() - startTime;
 
-      let bodyStr = typeof data === 'string' ? data : JSON.stringify(data);
+      let bodyStr = typeof body === 'string' ? body : JSON.stringify(body);
       const MAX_BODY_LENGTH = 1000;
       if (bodyStr && bodyStr.length > MAX_BODY_LENGTH) {
         bodyStr =
@@ -68,8 +78,8 @@ Request body : ${JSON.stringify(req.body)}
 requestId    : ${requestId}
 correlationId: ${correlationId}
 userId       : ${getUserInfo()}
-URI          : ${req.protocol}://${req.get('host')}${req.originalUrl}
-Method       : ${req.method}
+URI          : ${tracedReq.protocol}://${tracedReq.get('host')}${tracedReq.originalUrl}
+Method       : ${tracedReq.method}
 Status code  : ${res.statusCode}
 Status text  : ${res.statusMessage || (res.statusCode === 200 ? 'OK' : '')}
 Duration     : ${duration}ms
@@ -78,7 +88,7 @@ Response body: ${bodyStr}
 ================================================== RESPONSE END ==================================================
 `;
       log.info(responseLog);
-      return oldSend.apply(res, arguments as any);
+      return oldSend.call(this, body) as Response;
     };
 
     next();

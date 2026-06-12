@@ -2,18 +2,66 @@ import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 
+interface DashboardAccount {
+  balance: number;
+}
+
+interface DashboardTransaction {
+  amount: number;
+}
+
+export interface RecentTransactionItem {
+  id: string;
+  type: 'income' | 'expense';
+  amount: number;
+  date: string;
+  note?: string;
+  categories:
+    | {
+        name: string;
+        icon?: string;
+      }
+    | { name: string; icon?: string }[]
+    | null;
+  accounts: { name: string } | { name: string }[] | null;
+}
+
+interface DashboardBudget {
+  amount: number;
+}
+
+interface DashboardRecurring {
+  id: string;
+  amount: number;
+  frequency: string;
+  next_run_date: string;
+  note?: string;
+}
+
+interface AiDashboardData {
+  insights?: string[];
+  pageInsights?: {
+    accounts?: string;
+    budgets?: string;
+    transactions?: string;
+    analytics?: string;
+  };
+}
+
 @Injectable()
 export class DashboardService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
-  ) {}
+  ) {
+    // Initialized
+  }
 
   private getClient() {
     return this.supabaseService.getClient();
   }
 
-  async getDashboardStats(skipAi = false) {
+  async getDashboardStats(skipAi = false): Promise<any> {
     const now = new Date();
     const firstDayOfMonth = new Date(
       now.getFullYear(),
@@ -22,60 +70,65 @@ export class DashboardService {
     ).toISOString();
 
     // 1. Fetch Accounts
-    const { data: accounts, error: accountsError } = await this.getClient()
+    const { data: accountsRaw, error: accountsError } = await this.getClient()
       .from('accounts')
       .select('balance');
 
     if (accountsError) throw accountsError;
+    const accounts: DashboardAccount[] | null = accountsRaw;
     const totalBalance =
       accounts?.reduce((acc, curr) => acc + (curr.balance || 0), 0) || 0;
 
     // 2. Fetch Monthly Income
-    const { data: incomeData, error: incomeError } = await this.getClient()
+    const { data: incomeRaw, error: incomeError } = await this.getClient()
       .from('transactions')
       .select('amount')
       .eq('type', 'income')
       .gte('date', firstDayOfMonth);
 
     if (incomeError) throw incomeError;
+    const incomeData: DashboardTransaction[] | null = incomeRaw;
     const monthlyIncome =
       incomeData?.reduce((acc, curr) => acc + (curr.amount || 0), 0) || 0;
 
     // 3. Fetch Monthly Expenses
-    const { data: expenseData, error: expenseError } = await this.getClient()
+    const { data: expenseRaw, error: expenseError } = await this.getClient()
       .from('transactions')
       .select('amount')
       .eq('type', 'expense')
       .gte('date', firstDayOfMonth);
 
     if (expenseError) throw expenseError;
+    const expenseData: DashboardTransaction[] | null = expenseRaw;
     const monthlyExpenses =
       expenseData?.reduce((acc, curr) => acc + (curr.amount || 0), 0) || 0;
 
     // 4. Fetch Recent Transactions
-    const { data: recentTransactions, error: recentError } =
-      await this.getClient()
-        .from('transactions')
-        .select('*, categories(name, icon), accounts(name)')
-        .order('date', { ascending: false })
-        .limit(5);
+    const { data: recentRaw, error: recentError } = await this.getClient()
+      .from('transactions')
+      .select('*, categories(name, icon), accounts(name)')
+      .order('date', { ascending: false })
+      .limit(5);
 
     if (recentError) throw recentError;
+    const recentTransactions: RecentTransactionItem[] | null = recentRaw;
 
     // 5. Fetch Budgets
-    const { data: budgets } = await this.getClient()
+    const { data: budgetsRaw } = await this.getClient()
       .from('budgets')
       .select('amount')
       .eq('month', now.getMonth() + 1)
       .eq('year', now.getFullYear());
+    const budgets: DashboardBudget[] | null = budgetsRaw;
     const totalBudgeted =
       budgets?.reduce((acc, curr) => acc + (curr.amount || 0), 0) || 0;
 
     // 6. Fetch Recurring Transactions
-    const { data: recurring } = await this.getClient()
+    const { data: recurringRaw } = await this.getClient()
       .from('recurring_transactions')
       .select('*')
       .eq('is_active', true);
+    const recurring: DashboardRecurring[] | null = recurringRaw;
     const totalRecurring =
       recurring?.reduce((acc, curr) => acc + (curr.amount || 0), 0) || 0;
 
@@ -121,10 +174,15 @@ export class DashboardService {
       try {
         const formattedTransactions =
           recentTransactions
-            ?.map(
-              (tx) =>
-                `- ${tx.type === 'income' ? 'Income' : 'Expense'}: $${tx.amount} on ${tx.date} for "${tx.note || tx.categories?.name || 'Uncategorized'}" (${tx.accounts?.name || 'Unknown Account'})`,
-            )
+            ?.map((tx) => {
+              const catRaw = tx.categories;
+              const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
+              const accRaw = tx.accounts;
+              const acc = Array.isArray(accRaw) ? accRaw[0] : accRaw;
+              const noteOrCat = tx.note || cat?.name || 'Uncategorized';
+              const accName = acc?.name || 'Unknown Account';
+              return `- ${tx.type === 'income' ? 'Income' : 'Expense'}: $${tx.amount} on ${tx.date} for "${noteOrCat}" (${accName})`;
+            })
             .join('\n') || 'No recent transactions';
 
         const formattedBills =
@@ -188,7 +246,7 @@ ${formattedBills}
           `Smart dashboard insights generated successfully via ${providerUsed}!`,
         );
 
-        const aiData = this.cleanAndParseJson(responseText);
+        const aiData = this.cleanAndParseJson(responseText) as AiDashboardData;
         if (
           aiData?.insights &&
           Array.isArray(aiData.insights) &&
@@ -327,7 +385,7 @@ ${formattedBills}
    * Robust helper to clean up LLM Markdown codeblocks (e.g. ```json ... ```)
    * and parse raw JSON safely.
    */
-  private cleanAndParseJson(text: string): any {
+  private cleanAndParseJson(text: string): Record<string, unknown> {
     let cleaned = text.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned
@@ -336,15 +394,15 @@ ${formattedBills}
         .trim();
     }
     try {
-      return JSON.parse(cleaned);
+      return JSON.parse(cleaned) as Record<string, unknown>;
     } catch (err) {
       const firstBrace = cleaned.indexOf('{');
       const lastBrace = cleaned.lastIndexOf('}');
       if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
         try {
           const extracted = cleaned.substring(firstBrace, lastBrace + 1);
-          return JSON.parse(extracted);
-        } catch (innerErr) {
+          return JSON.parse(extracted) as Record<string, unknown>;
+        } catch {
           // Ignore and throw original
         }
       }

@@ -1,5 +1,32 @@
 import { Injectable } from '@nestjs/common';
 
+interface OllamaResponse {
+  response?: string;
+}
+
+interface GeminiResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+}
+
+interface GeminiContent {
+  role: string;
+  parts: Array<{ text: string }>;
+}
+
+interface OpenAiResponse {
+  choices?: Array<{
+    message?: {
+      content?: string;
+    };
+  }>;
+}
+
 @Injectable()
 export class AiService {
   /**
@@ -38,7 +65,11 @@ export class AiService {
   }
 
   // Helper to make a standard fetch request with timeout
-  private async fetchWithTimeout(url: string, options: any, timeoutMs = 8000) {
+  private async fetchWithTimeout(
+    url: string,
+    options: RequestInit,
+    timeoutMs = 8000,
+  ) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -86,7 +117,7 @@ export class AiService {
         ); // 5s timeout for local
 
         if (response.ok) {
-          const resJson = await response.json();
+          const resJson = (await response.json()) as OllamaResponse;
           if (resJson.response?.trim()) {
             return {
               responseText: resJson.response.trim(),
@@ -137,7 +168,7 @@ export class AiService {
           );
 
           if (response.ok) {
-            const resJson = await response.json();
+            const resJson = (await response.json()) as GeminiResponse;
             const text =
               resJson.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
             if (text) {
@@ -191,7 +222,7 @@ export class AiService {
           );
 
           if (response.ok) {
-            const resJson = await response.json();
+            const resJson = (await response.json()) as OpenAiResponse;
             const text = resJson.choices?.[0]?.message?.content?.trim();
             if (text) {
               return { responseText: text, providerUsed: 'openai' };
@@ -239,7 +270,7 @@ export class AiService {
         console.log(`Attempting chat with Local Ollama (${ollamaModel})...`);
         const formattedHistory = history
           .map(
-            (msg: any) =>
+            (msg) =>
               `${msg.role === 'user' ? 'User' : 'Assistant'}: ${msg.content}`,
           )
           .join('\n');
@@ -261,7 +292,7 @@ export class AiService {
         );
 
         if (response.ok) {
-          const resJson = await response.json();
+          const resJson = (await response.json()) as OllamaResponse;
           if (resJson.response?.trim()) {
             return {
               responseText: resJson.response.trim(),
@@ -292,13 +323,13 @@ export class AiService {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
 
           // Map history to Gemini user/model contents alternating format
-          const contents: any[] = [];
+          const contents: GeminiContent[] = [];
           let lastRole: string | null = null;
 
           for (const msg of history) {
             const role = msg.role === 'user' ? 'user' : 'model';
             if (role === lastRole) {
-              if (contents.length > 0) {
+              if (contents.length > 0 && contents[contents.length - 1]) {
                 contents[contents.length - 1].parts[0].text +=
                   `\n\n${msg.content}`;
               }
@@ -311,7 +342,7 @@ export class AiService {
             }
           }
 
-          if (lastRole === 'user') {
+          if (lastRole === 'user' && contents[contents.length - 1]) {
             contents[contents.length - 1].parts[0].text +=
               `\n\nUser: ${message}`;
           } else {
@@ -343,7 +374,7 @@ export class AiService {
           );
 
           if (response.ok) {
-            const resJson = await response.json();
+            const resJson = (await response.json()) as GeminiResponse;
             const text =
               resJson.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
             if (text) {
@@ -408,7 +439,7 @@ export class AiService {
           );
 
           if (response.ok) {
-            const resJson = await response.json();
+            const resJson = (await response.json()) as OpenAiResponse;
             const text = resJson.choices?.[0]?.message?.content?.trim();
             if (text) {
               return { responseText: text, providerUsed: 'openai' };

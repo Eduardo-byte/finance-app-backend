@@ -19,8 +19,8 @@ const pinoLogger = pino({
 });
 
 interface LogFn {
-  (msg: string, obj?: any, ...args: any[]): void;
-  (obj: object, msg?: string, ...args: any[]): void;
+  (msg: string, obj?: unknown, ...args: unknown[]): void;
+  (obj: object, msg?: string, ...args: unknown[]): void;
 }
 
 interface CustomLogger {
@@ -31,15 +31,22 @@ interface CustomLogger {
   level: string;
 }
 
-const formatLog = (fn: any, arg1: any, arg2?: any, ...args: any[]) => {
+const formatLog = (
+  fn: (msgOrObj: any, ...args: any[]) => void,
+  arg1: unknown,
+  arg2?: unknown,
+  ...args: unknown[]
+) => {
   if (typeof arg1 === 'string') {
     if (arg2 && typeof arg2 === 'object') {
       fn(arg2, arg1, ...args);
     } else {
       fn(arg1, arg2, ...args);
     }
+  } else if (arg1 && typeof arg1 === 'object') {
+    fn(arg1, typeof arg2 === 'string' ? arg2 : undefined, ...args);
   } else {
-    fn(arg1, arg2, ...args);
+    fn(String(arg1), arg2, ...args);
   }
 };
 
@@ -50,25 +57,45 @@ export const logger: CustomLogger = {
   set level(val) {
     pinoLogger.level = val;
   },
-  info: (arg1: any, arg2?: any, ...args: any[]) =>
-    formatLog(pinoLogger.info.bind(pinoLogger), arg1, arg2, ...args),
-  warn: (arg1: any, arg2?: any, ...args: any[]) =>
-    formatLog(pinoLogger.warn.bind(pinoLogger), arg1, arg2, ...args),
-  error: (arg1: any, arg2?: any, ...args: any[]) =>
-    formatLog(pinoLogger.error.bind(pinoLogger), arg1, arg2, ...args),
-  debug: (arg1: any, arg2?: any, ...args: any[]) =>
-    formatLog(pinoLogger.debug.bind(pinoLogger), arg1, arg2, ...args),
+  info: (arg1: unknown, arg2?: unknown, ...args: unknown[]) =>
+    formatLog(
+      (obj, msg, ...a: unknown[]) => pinoLogger.info(obj, msg, ...a),
+      arg1,
+      arg2,
+      ...args,
+    ),
+  warn: (arg1: unknown, arg2?: unknown, ...args: unknown[]) =>
+    formatLog(
+      (obj, msg, ...a: unknown[]) => pinoLogger.warn(obj, msg, ...a),
+      arg1,
+      arg2,
+      ...args,
+    ),
+  error: (arg1: unknown, arg2?: unknown, ...args: unknown[]) =>
+    formatLog(
+      (obj, msg, ...a: unknown[]) => pinoLogger.error(obj, msg, ...a),
+      arg1,
+      arg2,
+      ...args,
+    ),
+  debug: (arg1: unknown, arg2?: unknown, ...args: unknown[]) =>
+    formatLog(
+      (obj, msg, ...a: unknown[]) => pinoLogger.debug(obj, msg, ...a),
+      arg1,
+      arg2,
+      ...args,
+    ),
 };
 
 export const log = {
-  info: (msg: string, obj?: any) =>
+  info: (msg: string, obj?: unknown) =>
     obj ? pinoLogger.info(obj, msg) : pinoLogger.info(msg),
-  warn: (msg: string, obj?: any) =>
+  warn: (msg: string, obj?: unknown) =>
     obj ? pinoLogger.warn(obj, msg) : pinoLogger.warn(msg),
-  warning: (msg: string, obj?: any) =>
+  warning: (msg: string, obj?: unknown) =>
     obj ? pinoLogger.warn(obj, msg) : pinoLogger.warn(msg),
-  error: (msg: string, obj?: any) =>
+  error: (msg: string, obj?: unknown) =>
     obj ? pinoLogger.error(obj, msg) : pinoLogger.error(msg),
-  debug: (msg: string, obj?: any) =>
+  debug: (msg: string, obj?: unknown) =>
     obj ? pinoLogger.debug(obj, msg) : pinoLogger.debug(msg),
 };
