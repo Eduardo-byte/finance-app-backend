@@ -13,7 +13,7 @@ export class UserController {
   }
 
   @UseGuards(AuthGuard)
-  @Get("/all")
+  @Get('/all')
   async getAllUsers(): Promise<UserDto[]> {
     return this.userService.getAll();
   }
