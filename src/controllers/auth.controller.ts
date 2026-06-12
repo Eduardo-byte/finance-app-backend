@@ -4,7 +4,7 @@ import { AuthService } from 'src/services/auth.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) { }
+  constructor(private readonly authService: AuthService) {}
 
   @Post('login')
   async login(@Body() body: any) {
@@ -23,5 +23,11 @@ export class AuthController {
   async updatePassword(@Body() body: any) {
     const { password } = body;
     return this.authService.updatePassword(password);
+  }
+
+  @Post('refresh')
+  async refresh(@Body() body: any) {
+    const { refresh_token } = body;
+    return this.authService.refresh(refresh_token);
   }
 }

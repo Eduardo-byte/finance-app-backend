@@ -5,7 +5,7 @@ import { DashboardService } from 'src/services/dashboard.service';
 @UseGuards(AuthGuard)
 @Controller('dashboard/stats')
 export class DashboardController {
-  constructor(private readonly dashboardService: DashboardService) { }
+  constructor(private readonly dashboardService: DashboardService) {}
 
   @Get()
   async getDashboardStats(@Query('showAiInsights') showAiInsights?: string) {

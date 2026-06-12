@@ -5,7 +5,7 @@ import { AnalyticsService } from 'src/services/analytics.service';
 @UseGuards(AuthGuard)
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(private readonly analyticsService: AnalyticsService) { }
+  constructor(private readonly analyticsService: AnalyticsService) {}
 
   @Get()
   async getAnalytics(

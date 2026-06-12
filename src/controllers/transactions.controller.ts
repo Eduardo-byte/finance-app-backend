@@ -15,7 +15,7 @@ import { TransactionsService } from 'src/services/transactions.service';
 @UseGuards(AuthGuard)
 @Controller('transactions')
 export class TransactionsController {
-  constructor(private readonly transactionsService: TransactionsService) { }
+  constructor(private readonly transactionsService: TransactionsService) {}
 
   @Get()
   async getAll(@Query('month') month?: string, @Query('year') year?: string) {

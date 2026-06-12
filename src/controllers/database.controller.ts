@@ -5,7 +5,7 @@ import { SupabaseService } from 'src/db/supabase.service';
 @UseGuards(AuthGuard)
 @Controller('db/query')
 export class DatabaseController {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(private readonly supabaseService: SupabaseService) {}
 
   @Post()
   async handleQuery(@Body() body: any) {
@@ -28,13 +28,13 @@ export class DatabaseController {
     if (filters) {
       for (const [key, val] of Object.entries(filters)) {
         if (key === '_or') {
-          query = query.or(val as string);
+          query = query.or(val);
         } else if (key.endsWith('_in')) {
           const col = key.replace('_in', '');
           query = query.in(col, val as any[]);
         } else if (key.endsWith('_ilike')) {
           const col = key.replace('_ilike', '');
-          query = query.ilike(col, val as string);
+          query = query.ilike(col, val);
         } else if (key.endsWith('_gte')) {
           const col = key.replace('_gte', '');
           query = query.gte(col, val);

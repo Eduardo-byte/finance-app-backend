@@ -5,7 +5,7 @@ import { AiChatService } from 'src/services/ai-chat.service';
 @UseGuards(AuthGuard)
 @Controller('ai/chat')
 export class AiChatController {
-  constructor(private readonly aiChatService: AiChatService) { }
+  constructor(private readonly aiChatService: AiChatService) {}
 
   @Post()
   async processChat(@Body() body: any) {

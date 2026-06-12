@@ -7,7 +7,7 @@ export class DashboardService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
-  ) { }
+  ) {}
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -89,7 +89,19 @@ export class DashboardService {
         ? Math.max(0, Math.min(100, Math.round((1 - spentRatio) * 100)))
         : 100;
 
-    // 9. Setup smart insights
+    /**
+     * Category: AI Page-Specific Insight Generator.
+     *
+     * How Page-Specific Insights work:
+     * When the dashboard stats are retrieved, the backend uses a specialized system prompt
+     * instructing the AI to output exactly 3 main dashboard insights, and exactly 4 page-specific insights:
+     * - Accounts Page Insight: Critical Net Worth / Asset allocation assessment.
+     * - Budgets Page Insight: Analysis of category caps and overspending warnings.
+     * - Transactions Page Insight: Highlighting cash leakage or velocity of spend.
+     * - Analytics Page Insight: Evaluates spending concentrations by Category & Nature of Expense. 📈
+     *
+     * This maps directly to your frontend pages to give contextual AI coaching headers!
+     */
     const insights: string[] = [];
     const pageInsights: Record<string, string> = {
       accounts:
@@ -176,7 +188,7 @@ ${formattedBills}
           `Smart dashboard insights generated successfully via ${providerUsed}!`,
         );
 
-        const aiData = JSON.parse(responseText);
+        const aiData = this.cleanAndParseJson(responseText);
         if (
           aiData?.insights &&
           Array.isArray(aiData.insights) &&
@@ -284,18 +296,18 @@ ${formattedBills}
 
     const upcomingBills = recurring
       ? recurring
-        .map((r) => ({
-          id: r.id,
-          name: r.note || 'Recurring Bill',
-          amount: r.amount,
-          dueDate: r.next_run_date,
-          frequency: r.frequency,
-        }))
-        .sort(
-          (a, b) =>
-            new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime(),
-        )
-        .slice(0, 3)
+          .map((r) => ({
+            id: r.id,
+            name: r.note || 'Recurring Bill',
+            amount: r.amount,
+            dueDate: r.next_run_date,
+            frequency: r.frequency,
+          }))
+          .sort(
+            (a, b) =>
+              new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime(),
+          )
+          .slice(0, 3)
       : [];
 
     return {
@@ -309,5 +321,34 @@ ${formattedBills}
       pageInsights,
       upcomingBills,
     };
+  }
+
+  /**
+   * Robust helper to clean up LLM Markdown codeblocks (e.g. ```json ... ```)
+   * and parse raw JSON safely.
+   */
+  private cleanAndParseJson(text: string): any {
+    let cleaned = text.trim();
+    if (cleaned.startsWith('```')) {
+      cleaned = cleaned
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```$/, '')
+        .trim();
+    }
+    try {
+      return JSON.parse(cleaned);
+    } catch (err) {
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+        try {
+          const extracted = cleaned.substring(firstBrace, lastBrace + 1);
+          return JSON.parse(extracted);
+        } catch (innerErr) {
+          // Ignore and throw original
+        }
+      }
+      throw err;
+    }
   }
 }
