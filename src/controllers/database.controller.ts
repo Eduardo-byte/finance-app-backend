@@ -2,17 +2,58 @@ import { Controller, Post, Body, UseGuards } from '@nestjs/common';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { SupabaseService } from 'src/db/supabase.service';
 
+interface OrderOption {
+  column: string;
+  ascending?: boolean;
+}
+
+interface DatabaseQueryBody {
+  table: string;
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  filters?: Record<string, unknown>;
+  data?: unknown;
+  select?: string;
+  order?: OrderOption;
+  limit?: number;
+}
+
+interface QueryResult {
+  data: unknown[] | null;
+  error: any;
+}
+
+interface ChainableQuery {
+  select(columns?: string): ChainableQuery;
+  insert(values: unknown): ChainableQuery;
+  update(values: unknown): ChainableQuery;
+  delete(): ChainableQuery;
+  or(filters: unknown): ChainableQuery;
+  in(column: string, values: unknown[]): ChainableQuery;
+  ilike(column: string, value: unknown): ChainableQuery;
+  gte(column: string, value: unknown): ChainableQuery;
+  lt(column: string, value: unknown): ChainableQuery;
+  eq(column: string, value: unknown): ChainableQuery;
+  order(column: string, options?: { ascending?: boolean }): ChainableQuery;
+  limit(count: number): ChainableQuery;
+  then(
+    onfulfilled?: (value: QueryResult) => any,
+    onrejected?: (reason: any) => any,
+  ): Promise<QueryResult>;
+}
+
 @UseGuards(AuthGuard)
 @Controller('db/query')
 export class DatabaseController {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) {
+    // Initialized
+  }
 
   @Post()
-  async handleQuery(@Body() body: any) {
+  async handleQuery(@Body() body: DatabaseQueryBody) {
     const { table, method, filters, data, select, order, limit } = body;
     const client = this.supabaseService.getClient();
 
-    let query: any = client.from(table);
+    let query = client.from(table) as unknown as ChainableQuery;
 
     if (method === 'GET') {
       query = query.select(select || '*');
@@ -31,7 +72,7 @@ export class DatabaseController {
           query = query.or(val);
         } else if (key.endsWith('_in')) {
           const col = key.replace('_in', '');
-          query = query.in(col, val as any[]);
+          query = query.in(col, val as unknown[]);
         } else if (key.endsWith('_ilike')) {
           const col = key.replace('_ilike', '');
           query = query.ilike(col, val);
@@ -55,9 +96,9 @@ export class DatabaseController {
       query = query.limit(limit);
     }
 
-    const { data: result, error } = await query;
-    if (error) throw error;
+    const response = await query;
+    if (response.error) throw response.error;
 
-    return result;
+    return response.data;
   }
 }

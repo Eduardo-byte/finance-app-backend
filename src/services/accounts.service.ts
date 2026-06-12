@@ -3,32 +3,41 @@ import { SupabaseService } from 'src/db/supabase.service';
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) {
+    // Initialized
+  }
 
   private getClient() {
     return this.supabaseService.getClient();
   }
 
-  async getAll() {
-    const { data, error } = await this.getClient().from('accounts').select('*');
+  async getAll(): Promise<Record<string, unknown>[]> {
+    const response = await this.getClient().from('accounts').select('*');
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return (response.data as Record<string, unknown>[]) || [];
   }
 
-  async create(body: any, userId: string) {
-    const { data, error } = await this.getClient()
+  async create(
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
       .from('accounts')
       .insert({ ...body, user_id: userId })
       .select()
       .single();
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
   }
 
-  async update(id: string, body: any, userId: string) {
-    const { data, error } = await this.getClient()
+  async update(
+    id: string,
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
       .from('accounts')
       .update(body)
       .eq('id', id)
@@ -36,8 +45,8 @@ export class AccountsService {
       .select()
       .single();
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
   }
 
   async delete(id: string, userId: string) {

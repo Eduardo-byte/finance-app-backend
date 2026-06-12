@@ -3,13 +3,18 @@ import { SupabaseService } from 'src/db/supabase.service';
 
 @Injectable()
 export class TransactionsService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) {
+    // Initialized
+  }
 
   private getClient() {
     return this.supabaseService.getClient();
   }
 
-  async getAll(month?: string, year?: string) {
+  async getAll(
+    month?: string,
+    year?: string,
+  ): Promise<Record<string, unknown>[]> {
     let query = this.getClient()
       .from('transactions')
       .select('*, categories(name, icon), accounts(name)');
@@ -22,25 +27,32 @@ export class TransactionsService {
       query = query.gte('date', startDate).lt('date', endDate);
     }
 
-    const { data, error } = await query.order('date', { ascending: false });
+    const response = await query.order('date', { ascending: false });
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return (response.data as Record<string, unknown>[]) || [];
   }
 
-  async create(body: any, userId: string) {
-    const { data, error } = await this.getClient()
+  async create(
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
       .from('transactions')
       .insert({ ...body, user_id: userId })
       .select()
       .single();
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
   }
 
-  async update(id: string, body: any, userId: string) {
-    const { data, error } = await this.getClient()
+  async update(
+    id: string,
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
       .from('transactions')
       .update(body)
       .eq('id', id)
@@ -48,8 +60,8 @@ export class TransactionsService {
       .select()
       .single();
 
-    if (error) throw error;
-    return data;
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
   }
 
   async delete(id: string, userId: string) {

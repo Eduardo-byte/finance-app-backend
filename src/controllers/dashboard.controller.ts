@@ -5,11 +5,18 @@ import { DashboardService } from 'src/services/dashboard.service';
 @UseGuards(AuthGuard)
 @Controller('dashboard/stats')
 export class DashboardController {
-  constructor(private readonly dashboardService: DashboardService) {}
+  constructor(private readonly dashboardService: DashboardService) {
+    // Initialized
+  }
 
   @Get()
-  async getDashboardStats(@Query('showAiInsights') showAiInsights?: string) {
+  async getDashboardStats(
+    @Query('showAiInsights') showAiInsights?: string,
+  ): Promise<Record<string, unknown>> {
     const skipAi = showAiInsights === 'false';
-    return this.dashboardService.getDashboardStats(skipAi);
+    return (await this.dashboardService.getDashboardStats(skipAi)) as Record<
+      string,
+      unknown
+    >;
   }
 }

@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { UserException } from 'src/exceptions/user.exception';
-import { UserMapper } from 'src/mappers/user.mapper';
+import { UserMapper, UserEntity } from 'src/mappers/user.mapper';
 import { UserDto } from 'src/models/user.dto';
 
 @Injectable()
@@ -9,9 +10,11 @@ export class UserRepository {
   private readonly TABLE_USER = 'users';
 
   constructor(
-    @Inject('SUPABASE_CLIENT') private readonly supabase: any,
+    @Inject('SUPABASE_CLIENT') private readonly supabase: SupabaseClient,
     @Inject() private readonly mapper: UserMapper,
-  ) {}
+  ) {
+    // Initialized
+  }
 
   async getAll(): Promise<UserDto[]> {
     const { data, error } = await this.supabase
@@ -28,7 +31,8 @@ export class UserRepository {
       );
     }
 
-    const beneficiaryDto = this.mapper.entityToListDto(data);
+    const entities = (data as UserEntity[]) || [];
+    const beneficiaryDto = this.mapper.entityToListDto(entities);
 
     this.logger.log(`Get all users: \n ${JSON.stringify(beneficiaryDto)}`);
     return beneficiaryDto;

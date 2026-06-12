@@ -2,6 +2,119 @@ import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 
+interface Account {
+  id: string;
+  name: string;
+  type: string;
+  balance: number;
+}
+
+interface Category {
+  id: string;
+  name: string;
+  type: string;
+}
+
+interface Transaction {
+  id: string;
+  type: 'income' | 'expense';
+  amount: number;
+  date: string;
+  categories: { name: string } | { name: string }[] | null;
+  note?: string;
+}
+
+interface Budget {
+  id: string;
+  amount: number;
+  month: number;
+  year: number;
+  categories: { name: string } | { name: string }[] | null;
+}
+
+interface RecurringBill {
+  id: string;
+  amount: number;
+  frequency: string;
+  next_run_date?: string;
+  note?: string;
+}
+
+interface SavingGoal {
+  id: string;
+  name: string;
+  target_amount: number;
+  current_amount: number;
+  target_date?: string;
+}
+
+interface AgentAction {
+  type: string;
+  parameters?: Record<string, unknown>;
+}
+
+interface AgentData {
+  action?: AgentAction;
+  reply: string;
+}
+
+function getStringParam(
+  obj: Record<string, unknown>,
+  keys: string[],
+  defaultValue = '',
+): string {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'string') {
+      return val;
+    }
+    if (typeof val === 'number') {
+      return String(val);
+    }
+  }
+  return defaultValue;
+}
+
+function getFloatParam(
+  obj: Record<string, unknown>,
+  keys: string[],
+  defaultValue = 0,
+): number {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'number') {
+      return val;
+    }
+    if (typeof val === 'string') {
+      const parsed = parseFloat(val);
+      if (!isNaN(parsed)) {
+        return parsed;
+      }
+    }
+  }
+  return defaultValue;
+}
+
+function getIntParam(
+  obj: Record<string, unknown>,
+  keys: string[],
+  defaultValue = 0,
+): number {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'number') {
+      return Math.round(val);
+    }
+    if (typeof val === 'string') {
+      const parsed = parseInt(val, 10);
+      if (!isNaN(parsed)) {
+        return parsed;
+      }
+    }
+  }
+  return defaultValue;
+}
+
 /**
  * Service to orchestrate the AI Financial Copilot Chat.
  * Category: AI Core Chat & Action Executing Service.
@@ -17,7 +130,9 @@ export class AiChatService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
-  ) {}
+  ) {
+    // Initialized
+  }
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -25,35 +140,43 @@ export class AiChatService {
 
   async processChat(
     message: string,
-    history: any[],
+    history: { role: string; content: string }[],
     provider = 'local',
     model?: string,
   ) {
     const supabase = this.getClient();
 
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const userRes = await supabase.auth.getUser();
+    const user = userRes.data.user;
     if (!user) throw new Error('User not found');
 
     // 1. Fetch ALL Financial Endpoints Context (automatic RLS applies)
-    const { data: accounts } = await supabase.from('accounts').select('*');
-    const { data: categories } = await supabase.from('categories').select('*');
-    const { data: recentTransactions } = await supabase
+    const accountsRes = await supabase.from('accounts').select('*');
+    const accounts: Account[] | null = accountsRes.data;
+
+    const categoriesRes = await supabase.from('categories').select('*');
+    const categories: Category[] | null = categoriesRes.data;
+
+    const recentTransactionsRes = await supabase
       .from('transactions')
       .select('*, categories(name)')
       .order('date', { ascending: false })
       .limit(150);
-    const { data: budgets } = await supabase
+    const recentTransactions: Transaction[] | null = recentTransactionsRes.data;
+
+    const budgetsRes = await supabase
       .from('budgets')
       .select('*, categories(name)');
-    const { data: recurringBills } = await supabase
+    const budgets: Budget[] | null = budgetsRes.data;
+
+    const recurringBillsRes = await supabase
       .from('recurring_transactions')
       .select('*')
       .eq('is_active', true);
-    const { data: savingGoals } = await supabase
-      .from('saving_goals')
-      .select('*');
+    const recurringBills: RecurringBill[] | null = recurringBillsRes.data;
+
+    const savingGoalsRes = await supabase.from('saving_goals').select('*');
+    const savingGoals: SavingGoal[] | null = savingGoalsRes.data;
 
     const totalBalance =
       accounts?.reduce((acc, curr) => acc + (curr.balance || 0), 0) || 0;
@@ -72,18 +195,22 @@ export class AiChatService {
 
     const formattedTransactions =
       recentTransactions
-        ?.map(
-          (tx) =>
-            `- ${tx.type === 'income' ? 'Income' : 'Expense'}: $${tx.amount} on ${tx.date} under "${tx.categories?.name || 'Uncategorized'}" (Note: "${tx.note || ''}")`,
-        )
+        ?.map((tx) => {
+          const catRaw = tx.categories;
+          const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
+          const catName = cat?.name || 'Uncategorized';
+          return `- ${tx.type === 'income' ? 'Income' : 'Expense'}: $${tx.amount} on ${tx.date} under "${catName}" (Note: "${tx.note || ''}")`;
+        })
         .join('\n') || 'No recent transactions';
 
     const formattedBudgets =
       budgets
-        ?.map(
-          (b) =>
-            `- Budget for "${b.categories?.name || 'Category'}": Limit of $${b.amount.toFixed(2)} (Month: ${b.month}/${b.year})`,
-        )
+        ?.map((b) => {
+          const catRaw = b.categories;
+          const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
+          const catName = cat?.name || 'Category';
+          return `- Budget for "${catName}": Limit of $${b.amount.toFixed(2)} (Month: ${b.month}/${b.year})`;
+        })
         .join('\n') || 'No category limits or budgets set';
 
     const formattedBills =
@@ -247,33 +374,34 @@ Rules:
     );
 
     console.log('AI Copilot Agent Response:', responseText);
-    const agentData = this.cleanAndParseJson(responseText);
+    const agentData = this.cleanAndParseJson(
+      responseText,
+    ) as unknown as AgentData;
 
-    let actionExecutedResult: any = null;
+    let actionExecutedResult: Record<string, unknown> | null = null;
 
     // 5. Execute DB actions if requested by the AI
     if (agentData.action) {
       const { type, parameters = {} } = agentData.action;
 
       if (type === 'create_category') {
-        const name = (
-          parameters.name ||
-          parameters.category_name ||
-          parameters.categoryName ||
-          ''
-        ).trim();
-        const catType =
-          parameters.type ||
-          parameters.category_type ||
-          parameters.categoryType ||
-          'expense';
+        const name = getStringParam(parameters, [
+          'name',
+          'category_name',
+          'categoryName',
+        ]).trim();
+        const catType = getStringParam(
+          parameters,
+          ['type', 'category_type', 'categoryType'],
+          'expense',
+        );
 
         if (!name) {
           throw new Error('Category name is missing from parameters');
         }
 
         // Check if category already exists (case-insensitive) to prevent duplicates
-        const { data: existingCat, error: selectErr } = await supabase
+        const selectRes = await supabase
           .from('categories')
           .select('*')
           .eq('user_id', user.id)
@@ -281,50 +409,60 @@ Rules:
           .ilike('name', name)
           .maybeSingle();
 
-        if (selectErr) throw selectErr;
+        if (selectRes.error) throw selectRes.error;
+        const existingCat: Category | null = selectRes.data as Category | null;
 
         if (existingCat) {
-          actionExecutedResult = { type: 'create_category', data: existingCat };
+          actionExecutedResult = {
+            type: 'create_category',
+            data: existingCat as unknown as Record<string, unknown>,
+          };
           console.log(
             `AI Agent matched existing Category "${name}" instead of duplicating`,
           );
         } else {
-          const { data: newCat, error: catError } = await supabase
+          const catRes = await supabase
             .from('categories')
             .insert({ name, type: catType, user_id: user.id })
             .select()
             .single();
 
-          if (catError) throw catError;
-          actionExecutedResult = { type: 'create_category', data: newCat };
+          if (catRes.error) throw catRes.error;
+          actionExecutedResult = {
+            type: 'create_category',
+            data: catRes.data as Record<string, unknown>,
+          };
           console.log(`AI Agent successfully created Category: ${name}`);
         }
       } else if (type === 'create_transaction') {
-        const amountVal = parseFloat(
-          parameters.amount || parameters.value || '0',
+        const amountVal = getFloatParam(parameters, ['amount', 'value']);
+        const txType = getStringParam(
+          parameters,
+          ['type', 'transaction_type'],
+          'expense',
         );
-        const txType =
-          parameters.type || parameters.transaction_type || 'expense';
-        const category_name = (
-          parameters.category_name ||
-          parameters.category ||
-          parameters.categoryName ||
-          ''
-        ).trim();
-        const note =
-          parameters.note ||
-          parameters.description ||
-          parameters.memo ||
-          category_name ||
-          'Logged via AI Copilot';
-        const date = parameters.date || new Date().toISOString().split('T')[0];
+        const category_name = getStringParam(parameters, [
+          'category_name',
+          'category',
+          'categoryName',
+        ]).trim();
+        const note = getStringParam(
+          parameters,
+          ['note', 'description', 'memo'],
+          category_name || 'Logged via AI Copilot',
+        );
+        const date = getStringParam(
+          parameters,
+          ['date'],
+          new Date().toISOString().split('T')[0],
+        );
 
         if (isNaN(amountVal) || amountVal <= 0) {
           throw new Error('Invalid transaction amount');
         }
 
         // Resolve Category ID
-        let categoryId = null;
+        let categoryId: string | null = null;
         if (category_name) {
           const matchedCat = categories?.find(
             (c) => c.name.toLowerCase() === category_name.toLowerCase(),
@@ -333,7 +471,7 @@ Rules:
             categoryId = matchedCat.id;
           } else {
             // Auto-check or auto-create category
-            const { data: existingCat, error: checkErr } = await supabase
+            const checkRes = await supabase
               .from('categories')
               .select('*')
               .eq('user_id', user.id)
@@ -341,19 +479,21 @@ Rules:
               .ilike('name', category_name)
               .maybeSingle();
 
-            if (checkErr) throw checkErr;
+            if (checkRes.error) throw checkRes.error;
+            const existingCat: Category | null =
+              checkRes.data as Category | null;
 
             if (existingCat) {
               categoryId = existingCat.id;
             } else {
-              const { data: createdCat, error: createCatErr } = await supabase
+              const createRes = await supabase
                 .from('categories')
                 .insert({ name: category_name, type: txType, user_id: user.id })
                 .select()
                 .single();
 
-              if (createCatErr) throw createCatErr;
-              categoryId = createdCat.id;
+              if (createRes.error) throw createRes.error;
+              categoryId = (createRes.data as Category).id;
               console.log(
                 `AI Agent auto-created missing Category: ${category_name}`,
               );
@@ -362,7 +502,7 @@ Rules:
         }
 
         // Resolve Account ID (defaults to first account)
-        let accountId = null;
+        let accountId: string | null = null;
         if (accounts && accounts.length > 0) {
           accountId = accounts[0].id;
         } else {
@@ -372,7 +512,7 @@ Rules:
         }
 
         // Log transaction
-        const { data: newTx, error: txError } = await supabase
+        const txRes = await supabase
           .from('transactions')
           .insert({
             user_id: user.id,
@@ -386,88 +526,104 @@ Rules:
           .select()
           .single();
 
-        if (txError) throw txError;
-        actionExecutedResult = { type: 'create_transaction', data: newTx };
+        if (txRes.error) throw txRes.error;
+        actionExecutedResult = {
+          type: 'create_transaction',
+          data: txRes.data as Record<string, unknown>,
+        };
         console.log(
           `AI Agent successfully logged Transaction: $${amountVal} - ${note}`,
         );
       } else if (type === 'update_transaction') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Transaction update ID is missing');
-        const updates: any = {};
-        if (parameters.amount) updates.amount = parseFloat(parameters.amount);
-        if (parameters.type) updates.type = parameters.type;
-        if (parameters.note) updates.note = parameters.note;
-        if (parameters.date) updates.date = parameters.date;
+        const updates: Record<string, unknown> = {};
+        if (parameters.amount)
+          updates.amount = getFloatParam(parameters, ['amount']);
+        if (parameters.type)
+          updates.type = getStringParam(parameters, ['type']);
+        if (parameters.note)
+          updates.note = getStringParam(parameters, ['note']);
+        if (parameters.date)
+          updates.date = getStringParam(parameters, ['date']);
 
-        if (parameters.category_name) {
+        const catNameParam = getStringParam(parameters, ['category_name']);
+        if (catNameParam) {
           const matchedCat = categories?.find(
-            (c) =>
-              c.name.toLowerCase() === parameters.category_name.toLowerCase(),
+            (c) => c.name.toLowerCase() === catNameParam.toLowerCase(),
           );
           if (matchedCat) {
             updates.category_id = matchedCat.id;
           }
         }
 
-        const { data: updatedTx, error: updateError } = await supabase
+        const updateRes = await supabase
           .from('transactions')
           .update(updates)
           .eq('id', id)
           .select()
           .single();
 
-        if (updateError) throw updateError;
-        actionExecutedResult = { type: 'update_transaction', data: updatedTx };
+        if (updateRes.error) throw updateRes.error;
+        actionExecutedResult = {
+          type: 'update_transaction',
+          data: updateRes.data as Record<string, unknown>,
+        };
         console.log(`AI Agent successfully updated Transaction: ${id}`);
       } else if (type === 'delete_transaction') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Transaction delete ID is missing');
 
-        const { data: deletedTx, error: deleteError } = await supabase
+        const deleteRes = await supabase
           .from('transactions')
           .delete()
           .eq('id', id)
           .select()
           .single();
 
-        if (deleteError) throw deleteError;
-        actionExecutedResult = { type: 'delete_transaction', data: deletedTx };
+        if (deleteRes.error) throw deleteRes.error;
+        actionExecutedResult = {
+          type: 'delete_transaction',
+          data: deleteRes.data as Record<string, unknown>,
+        };
         console.log(`AI Agent successfully deleted Transaction: ${id}`);
       } else if (type === 'create_budget') {
-        const category_name = parameters.category_name;
-        const amountVal = parseFloat(parameters.amount || '0');
-        const month = parseInt(
-          parameters.month || (new Date().getMonth() + 1).toString(),
-          10,
+        const category_name = getStringParam(parameters, ['category_name']);
+        const amountVal = getFloatParam(parameters, ['amount']);
+        const month = getIntParam(
+          parameters,
+          ['month'],
+          new Date().getMonth() + 1,
         );
-        const year = parseInt(
-          parameters.year || new Date().getFullYear().toString(),
-          10,
+        const year = getIntParam(
+          parameters,
+          ['year'],
+          new Date().getFullYear(),
         );
 
         if (!category_name)
           throw new Error('Category name is missing for budget');
+
         if (isNaN(amountVal) || amountVal <= 0)
           throw new Error('Invalid budget amount');
 
-        let categoryId = null;
+        let categoryId: string | null = null;
         const matchedCat = categories?.find(
           (c) => c.name.toLowerCase() === category_name.toLowerCase(),
         );
         if (matchedCat) {
           categoryId = matchedCat.id;
         } else {
-          const { data: newCat, error: catError } = await supabase
+          const catRes = await supabase
             .from('categories')
             .insert({ name: category_name, type: 'expense', user_id: user.id })
             .select()
             .single();
-          if (catError) throw catError;
-          categoryId = newCat.id;
+          if (catRes.error) throw catRes.error;
+          categoryId = (catRes.data as Category).id;
         }
 
-        const { data: newBudget, error: budgetError } = await supabase
+        const budgetRes = await supabase
           .from('budgets')
           .insert({
             user_id: user.id,
@@ -479,52 +635,62 @@ Rules:
           .select()
           .single();
 
-        if (budgetError) throw budgetError;
-        actionExecutedResult = { type: 'create_budget', data: newBudget };
+        if (budgetRes.error) throw budgetRes.error;
+        actionExecutedResult = {
+          type: 'create_budget',
+          data: budgetRes.data as Record<string, unknown>,
+        };
         console.log(
           `AI Agent successfully created Budget: $${amountVal} for ${category_name}`,
         );
       } else if (type === 'update_budget') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Budget update ID is missing');
-        const updates: any = {};
-        if (parameters.amount) updates.amount = parseFloat(parameters.amount);
+        const updates: Record<string, unknown> = {};
+        if (parameters.amount)
+          updates.amount = getFloatParam(parameters, ['amount']);
 
-        const { data: updatedBudget, error: updateError } = await supabase
+        const updateRes = await supabase
           .from('budgets')
           .update(updates)
           .eq('id', id)
           .select()
           .single();
 
-        if (updateError) throw updateError;
-        actionExecutedResult = { type: 'update_budget', data: updatedBudget };
+        if (updateRes.error) throw updateRes.error;
+        actionExecutedResult = {
+          type: 'update_budget',
+          data: updateRes.data as Record<string, unknown>,
+        };
         console.log(`AI Agent successfully updated Budget: ${id}`);
       } else if (type === 'delete_budget') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Budget delete ID is missing');
 
-        const { data: deletedBudget, error: deleteError } = await supabase
+        const deleteRes = await supabase
           .from('budgets')
           .delete()
           .eq('id', id)
           .select()
           .single();
 
-        if (deleteError) throw deleteError;
-        actionExecutedResult = { type: 'delete_budget', data: deletedBudget };
+        if (deleteRes.error) throw deleteRes.error;
+        actionExecutedResult = {
+          type: 'delete_budget',
+          data: deleteRes.data as Record<string, unknown>,
+        };
         console.log(`AI Agent successfully deleted Budget: ${id}`);
       } else if (type === 'create_saving_goal') {
-        const name = parameters.name;
-        const targetVal = parseFloat(parameters.target_amount || '0');
-        const currentVal = parseFloat(parameters.current_amount || '0');
-        const targetDate = parameters.target_date;
+        const name = getStringParam(parameters, ['name']);
+        const targetVal = getFloatParam(parameters, ['target_amount']);
+        const currentVal = getFloatParam(parameters, ['current_amount']);
+        const targetDate = getStringParam(parameters, ['target_date']);
 
         if (!name) throw new Error('Saving goal name is missing');
         if (isNaN(targetVal) || targetVal <= 0)
           throw new Error('Invalid saving goal target');
 
-        const { data: newGoal, error: goalError } = await supabase
+        const goalRes = await supabase
           .from('saving_goals')
           .insert({
             user_id: user.id,
@@ -536,62 +702,71 @@ Rules:
           .select()
           .single();
 
-        if (goalError) throw goalError;
-        actionExecutedResult = { type: 'create_saving_goal', data: newGoal };
+        if (goalRes.error) throw goalRes.error;
+        actionExecutedResult = {
+          type: 'create_saving_goal',
+          data: goalRes.data as Record<string, unknown>,
+        };
         console.log(`AI Agent successfully created Saving Goal: ${name}`);
       } else if (type === 'update_saving_goal') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Saving goal ID is missing for update');
-        const updates: any = {};
-        if (parameters.name) updates.name = parameters.name;
+        const updates: Record<string, unknown> = {};
+        if (parameters.name)
+          updates.name = getStringParam(parameters, ['name']);
         if (parameters.target_amount)
-          updates.target_amount = parseFloat(parameters.target_amount);
+          updates.target_amount = getFloatParam(parameters, ['target_amount']);
         if (parameters.current_amount !== undefined)
-          updates.current_amount = parseFloat(parameters.current_amount);
+          updates.current_amount = getFloatParam(parameters, [
+            'current_amount',
+          ]);
         if (parameters.target_date)
-          updates.target_date = parameters.target_date;
+          updates.target_date = getStringParam(parameters, ['target_date']);
 
-        const { data: updatedGoal, error: updateError } = await supabase
+        const updateRes = await supabase
           .from('saving_goals')
           .update(updates)
           .eq('id', id)
           .select()
           .single();
 
-        if (updateError) throw updateError;
+        if (updateRes.error) throw updateRes.error;
         actionExecutedResult = {
           type: 'update_saving_goal',
-          data: updatedGoal,
+          data: updateRes.data as Record<string, unknown>,
         };
         console.log(`AI Agent successfully updated Saving Goal: ${id}`);
       } else if (type === 'delete_saving_goal') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Saving goal ID is missing for delete');
 
-        const { data: deletedGoal, error: deleteError } = await supabase
+        const deleteRes = await supabase
           .from('saving_goals')
           .delete()
           .eq('id', id)
           .select()
           .single();
 
-        if (deleteError) throw deleteError;
+        if (deleteRes.error) throw deleteRes.error;
         actionExecutedResult = {
           type: 'delete_saving_goal',
-          data: deletedGoal,
+          data: deleteRes.data as Record<string, unknown>,
         };
         console.log(`AI Agent successfully deleted Saving Goal: ${id}`);
       } else if (type === 'create_recurring_transaction') {
-        const amountVal = parseFloat(parameters.amount || '0');
-        const frequency = parameters.frequency || 'monthly';
-        const note = parameters.note || 'Subscription';
-        const nextDate =
-          parameters.next_run_date || new Date().toISOString().split('T')[0];
+        const amountVal = getFloatParam(parameters, ['amount']);
+        const frequency = getStringParam(parameters, ['frequency'], 'monthly');
+        const note = getStringParam(parameters, ['note'], 'Subscription');
+        const nextDate = getStringParam(
+          parameters,
+          ['next_run_date'],
+          new Date().toISOString().split('T')[0],
+        );
 
         if (isNaN(amountVal) || amountVal <= 0)
           throw new Error('Invalid subscription amount');
 
-        const { data: newSub, error: subError } = await supabase
+        const subRes = await supabase
           .from('recurring_transactions')
           .insert({
             user_id: user.id,
@@ -604,50 +779,53 @@ Rules:
           .select()
           .single();
 
-        if (subError) throw subError;
+        if (subRes.error) throw subRes.error;
         actionExecutedResult = {
           type: 'create_recurring_transaction',
-          data: newSub,
+          data: subRes.data as Record<string, unknown>,
         };
         console.log(`AI Agent successfully created Subscription: ${note}`);
       } else if (type === 'update_recurring_transaction') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Subscription ID is missing for update');
-        const updates: any = {};
-        if (parameters.amount) updates.amount = parseFloat(parameters.amount);
-        if (parameters.frequency) updates.frequency = parameters.frequency;
-        if (parameters.note) updates.note = parameters.note;
+        const updates: Record<string, unknown> = {};
+        if (parameters.amount)
+          updates.amount = getFloatParam(parameters, ['amount']);
+        if (parameters.frequency)
+          updates.frequency = getStringParam(parameters, ['frequency']);
+        if (parameters.note)
+          updates.note = getStringParam(parameters, ['note']);
         if (parameters.next_run_date)
-          updates.next_run_date = parameters.next_run_date;
+          updates.next_run_date = getStringParam(parameters, ['next_run_date']);
 
-        const { data: updatedSub, error: updateError } = await supabase
+        const updateRes = await supabase
           .from('recurring_transactions')
           .update(updates)
           .eq('id', id)
           .select()
           .single();
 
-        if (updateError) throw updateError;
+        if (updateRes.error) throw updateRes.error;
         actionExecutedResult = {
           type: 'update_recurring_transaction',
-          data: updatedSub,
+          data: updateRes.data as Record<string, unknown>,
         };
         console.log(`AI Agent successfully updated Subscription: ${id}`);
       } else if (type === 'delete_recurring_transaction') {
-        const id = parameters.id;
+        const id = getStringParam(parameters, ['id']);
         if (!id) throw new Error('Subscription ID is missing for delete');
 
-        const { data: deletedSub, error: deleteError } = await supabase
+        const deleteRes = await supabase
           .from('recurring_transactions')
           .delete()
           .eq('id', id)
           .select()
           .single();
 
-        if (deleteError) throw deleteError;
+        if (deleteRes.error) throw deleteRes.error;
         actionExecutedResult = {
           type: 'delete_recurring_transaction',
-          data: deletedSub,
+          data: deleteRes.data as Record<string, unknown>,
         };
         console.log(`AI Agent successfully deleted Subscription: ${id}`);
       }
@@ -663,7 +841,7 @@ Rules:
    * Robust helper to clean up LLM Markdown codeblocks (e.g. ```json ... ```)
    * and parse raw JSON safely.
    */
-  private cleanAndParseJson(text: string): any {
+  private cleanAndParseJson(text: string): Record<string, unknown> {
     let cleaned = text.trim();
     if (cleaned.startsWith('```')) {
       cleaned = cleaned
@@ -672,15 +850,15 @@ Rules:
         .trim();
     }
     try {
-      return JSON.parse(cleaned);
+      return JSON.parse(cleaned) as Record<string, unknown>;
     } catch (err) {
       const firstBrace = cleaned.indexOf('{');
       const lastBrace = cleaned.lastIndexOf('}');
       if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
         try {
           const extracted = cleaned.substring(firstBrace, lastBrace + 1);
-          return JSON.parse(extracted);
-        } catch (innerErr) {
+          return JSON.parse(extracted) as Record<string, unknown>;
+        } catch {
           // Ignore and throw original
         }
       }
