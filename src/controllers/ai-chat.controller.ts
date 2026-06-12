@@ -9,7 +9,7 @@ export class AiChatController {
 
   @Post()
   async processChat(@Body() body: any) {
-    const { message, history, provider } = body;
-    return this.aiChatService.processChat(message, history, provider);
+    const { message, history, provider, model } = body;
+    return this.aiChatService.processChat(message, history, provider, model);
   }
 }

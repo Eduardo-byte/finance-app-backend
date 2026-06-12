@@ -7,13 +7,13 @@ export class AiChatService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
-  ) {}
+  ) { }
 
   private getClient() {
     return this.supabaseService.getClient();
   }
 
-  async processChat(message: string, history: any[], provider = 'local') {
+  async processChat(message: string, history: any[], provider = 'local', model?: string) {
     const supabase = this.getClient();
 
     // 1. Fetch User Financial Context (automatic RLS applies)
@@ -103,6 +103,7 @@ Rules:
       history,
       message,
       provider,
+      model,
     );
 
     console.log('AI Copilot Agent Response:', responseText);
