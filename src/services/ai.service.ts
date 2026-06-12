@@ -211,15 +211,20 @@ export class AiService {
     history: { role: string; content: string }[],
     message: string,
     preferredProvider = 'local',
+    model?: string,
   ): Promise<{ responseText: string; providerUsed: string }> {
     const ollama = this.getOllamaConfig();
     const gemini = this.getGeminiConfig();
     const openai = this.getOpenAIConfig();
 
+    const ollamaModel = (model && model !== 'default') ? model : ollama.model;
+    const geminiModel = (model && model !== 'default') ? model : gemini.model;
+    const openaiModel = (model && model !== 'default') ? model : openai.model;
+
     // 1. Try Local Ollama if selected or as starting point
-    if (preferredProvider === 'local') {
+    if (preferredProvider === 'local' || preferredProvider === 'ollama') {
       try {
-        console.log(`Attempting chat with Local Ollama (${ollama.model})...`);
+        console.log(`Attempting chat with Local Ollama (${ollamaModel})...`);
         const formattedHistory = history
           .map(
             (msg: any) =>
@@ -234,7 +239,7 @@ export class AiService {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              model: ollama.model,
+              model: ollamaModel,
               prompt: fullPrompt,
               format: 'json',
               stream: false,
@@ -248,15 +253,20 @@ export class AiService {
           if (resJson.response?.trim()) {
             return {
               responseText: resJson.response.trim(),
-              providerUsed: 'local',
+              providerUsed: 'ollama',
             };
           }
+        } else if (preferredProvider === 'ollama') {
+          throw new Error(`Ollama API returned status ${response.status}: ${await response.text()}`);
         }
       } catch (err) {
         console.warn(
-          'Ollama chat failed or offline. Trying fallbacks...',
+          'Ollama chat failed or offline. Checking fallbacks...',
           err instanceof Error ? err.message : err,
         );
+        if (preferredProvider === 'ollama') {
+          throw err;
+        }
       }
     }
 
@@ -265,9 +275,9 @@ export class AiService {
       if (gemini.apiKey) {
         try {
           console.log(
-            `Attempting chat with Google Gemini (${gemini.model})...`,
+            `Attempting chat with Google Gemini (${geminiModel})...`,
           );
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${gemini.model}:generateContent`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
 
           // Map history to Gemini user/model contents alternating format
           const contents: any[] = [];
@@ -328,30 +338,33 @@ export class AiService {
               return { responseText: text, providerUsed: 'gemini' };
             }
           } else {
+            const errText = await response.text();
             console.warn(
-              `Gemini API returned status ${response.status}: ${await response.text()}`,
+              `Gemini API returned status ${response.status}: ${errText}`,
             );
+            if (preferredProvider === 'gemini') {
+              throw new Error(`Gemini API returned status ${response.status}: ${errText}`);
+            }
           }
         } catch (err) {
           console.warn(
-            'Gemini chat failed. Trying OpenAI...',
+            'Gemini chat failed. Checking fallbacks...',
             err instanceof Error ? err.message : err,
           );
+          if (preferredProvider === 'gemini') {
+            throw err;
+          }
         }
       } else if (preferredProvider === 'gemini') {
         throw new Error('Google Gemini API key is missing');
       }
     }
 
-    // 3. Try OpenAI (GPT-4o-mini)
-    if (
-      preferredProvider === 'openai' ||
-      preferredProvider === 'local' ||
-      preferredProvider === 'gemini'
-    ) {
+    // 3. Try OpenAI
+    if (preferredProvider === 'openai' || preferredProvider === 'local') {
       if (openai.apiKey) {
         try {
-          console.log(`Attempting chat with OpenAI (${openai.model})...`);
+          console.log(`Attempting chat with OpenAI (${openaiModel})...`);
           const url = 'https://api.openai.com/v1/chat/completions';
 
           const messages = [
@@ -372,7 +385,7 @@ export class AiService {
                 Authorization: `Bearer ${openai.apiKey}`,
               },
               body: JSON.stringify({
-                model: openai.model,
+                model: openaiModel,
                 messages: messages,
                 response_format: { type: 'json_object' },
               }),
@@ -387,15 +400,22 @@ export class AiService {
               return { responseText: text, providerUsed: 'openai' };
             }
           } else {
+            const errText = await response.text();
             console.warn(
-              `OpenAI API returned status ${response.status}: ${await response.text()}`,
+              `OpenAI API returned status ${response.status}: ${errText}`,
             );
+            if (preferredProvider === 'openai') {
+              throw new Error(`OpenAI API returned status ${response.status}: ${errText}`);
+            }
           }
         } catch (err) {
           console.error(
             'OpenAI chat failed:',
             err instanceof Error ? err.message : err,
           );
+          if (preferredProvider === 'openai') {
+            throw err;
+          }
         }
       } else if (preferredProvider === 'openai') {
         throw new Error('OpenAI API key is missing');

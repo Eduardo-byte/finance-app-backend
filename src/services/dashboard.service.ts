@@ -7,13 +7,13 @@ export class DashboardService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
-  ) {}
+  ) { }
 
   private getClient() {
     return this.supabaseService.getClient();
   }
 
-  async getDashboardStats() {
+  async getDashboardStats(skipAi = false) {
     const now = new Date();
     const firstDayOfMonth = new Date(
       now.getFullYear(),
@@ -105,7 +105,7 @@ export class DashboardService {
     const accountsCount = accounts?.length || 0;
     let aiInsightsGenerated = false;
 
-    if (accountsCount > 0) {
+    if (accountsCount > 0 && !skipAi) {
       try {
         const formattedTransactions =
           recentTransactions
@@ -284,18 +284,18 @@ ${formattedBills}
 
     const upcomingBills = recurring
       ? recurring
-          .map((r) => ({
-            id: r.id,
-            name: r.note || 'Recurring Bill',
-            amount: r.amount,
-            dueDate: r.next_run_date,
-            frequency: r.frequency,
-          }))
-          .sort(
-            (a, b) =>
-              new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime(),
-          )
-          .slice(0, 3)
+        .map((r) => ({
+          id: r.id,
+          name: r.note || 'Recurring Bill',
+          amount: r.amount,
+          dueDate: r.next_run_date,
+          frequency: r.frequency,
+        }))
+        .sort(
+          (a, b) =>
+            new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime(),
+        )
+        .slice(0, 3)
       : [];
 
     return {

@@ -27,7 +27,12 @@ export class DatabaseController {
     // Apply filters dynamically
     if (filters) {
       for (const [key, val] of Object.entries(filters)) {
-        if (key.endsWith('_ilike')) {
+        if (key === '_or') {
+          query = query.or(val as string);
+        } else if (key.endsWith('_in')) {
+          const col = key.replace('_in', '');
+          query = query.in(col, val as any[]);
+        } else if (key.endsWith('_ilike')) {
           const col = key.replace('_ilike', '');
           query = query.ilike(col, val as string);
         } else if (key.endsWith('_gte')) {

@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, UseGuards, Query } from '@nestjs/common';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { DashboardService } from 'src/services/dashboard.service';
 
@@ -8,7 +8,8 @@ export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) { }
 
   @Get()
-  async getDashboardStats() {
-    return this.dashboardService.getDashboardStats();
+  async getDashboardStats(@Query('showAiInsights') showAiInsights?: string) {
+    const skipAi = showAiInsights === 'false';
+    return this.dashboardService.getDashboardStats(skipAi);
   }
 }
