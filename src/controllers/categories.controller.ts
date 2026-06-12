@@ -5,7 +5,7 @@ import { CategoriesService } from 'src/services/categories.service';
 @UseGuards(AuthGuard)
 @Controller('categories')
 export class CategoriesController {
-  constructor(private readonly categoriesService: CategoriesService) { }
+  constructor(private readonly categoriesService: CategoriesService) {}
 
   @Get()
   async getAll(@Req() req: any) {

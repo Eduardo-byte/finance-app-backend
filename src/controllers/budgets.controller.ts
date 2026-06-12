@@ -14,7 +14,7 @@ import { BudgetsService } from 'src/services/budgets.service';
 @UseGuards(AuthGuard)
 @Controller('budgets')
 export class BudgetsController {
-  constructor(private readonly budgetsService: BudgetsService) { }
+  constructor(private readonly budgetsService: BudgetsService) {}
 
   @Get()
   async getAll(@Req() req: any) {

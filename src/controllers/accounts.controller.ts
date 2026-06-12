@@ -15,7 +15,7 @@ import { AccountsService } from 'src/services/accounts.service';
 @UseGuards(AuthGuard)
 @Controller('accounts')
 export class AccountsController {
-  constructor(private readonly accountsService: AccountsService) { }
+  constructor(private readonly accountsService: AccountsService) {}
 
   @Get()
   async getAll() {

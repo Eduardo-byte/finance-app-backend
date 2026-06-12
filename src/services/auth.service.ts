@@ -50,4 +50,19 @@ export class AuthService {
 
     return { success: true, data };
   }
+
+  /**
+   * Refreshes a GoTrue authentication session using a refresh token.
+   */
+  async refresh(refreshToken: string) {
+    const { data, error } = await this.supabaseClient.auth.refreshSession({
+      refresh_token: refreshToken,
+    });
+
+    if (error) {
+      throw new UnauthorizedException(error.message);
+    }
+
+    return data;
+  }
 }

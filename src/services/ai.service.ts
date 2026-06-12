@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 @Injectable()
 export class AiService {
+  /**
+   * Returns configuration for the local Ollama instance (Offline / Free).
+   * Default local model is 'gemma3:1b'.
+   */
   private getOllamaConfig() {
     return {
       url:
@@ -11,17 +15,25 @@ export class AiService {
     };
   }
 
+  /**
+   * Returns configuration for the Google Gemini Cloud API.
+   * Default fallback is configured to 'gemini-3.1-flash-lite' for instant sub-second replies and lowest cost.
+   */
   private getGeminiConfig() {
     return {
       apiKey: process.env.GEMINI_API_KEY,
-      model: 'gemini-flash-latest',
+      model: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
     };
   }
 
+  /**
+   * Returns configuration for the OpenAI Cloud API.
+   * Default fallback model is 'gpt-4o-mini'.
+   */
   private getOpenAIConfig() {
     return {
       apiKey: process.env.OPENAI_API_KEY,
-      model: 'gpt-4o-mini',
+      model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
     };
   }
 
@@ -217,9 +229,9 @@ export class AiService {
     const gemini = this.getGeminiConfig();
     const openai = this.getOpenAIConfig();
 
-    const ollamaModel = (model && model !== 'default') ? model : ollama.model;
-    const geminiModel = (model && model !== 'default') ? model : gemini.model;
-    const openaiModel = (model && model !== 'default') ? model : openai.model;
+    const ollamaModel = model && model !== 'default' ? model : ollama.model;
+    const geminiModel = model && model !== 'default' ? model : gemini.model;
+    const openaiModel = model && model !== 'default' ? model : openai.model;
 
     // 1. Try Local Ollama if selected or as starting point
     if (preferredProvider === 'local' || preferredProvider === 'ollama') {
@@ -257,7 +269,9 @@ export class AiService {
             };
           }
         } else if (preferredProvider === 'ollama') {
-          throw new Error(`Ollama API returned status ${response.status}: ${await response.text()}`);
+          throw new Error(
+            `Ollama API returned status ${response.status}: ${await response.text()}`,
+          );
         }
       } catch (err) {
         console.warn(
@@ -274,9 +288,7 @@ export class AiService {
     if (preferredProvider === 'gemini' || preferredProvider === 'local') {
       if (gemini.apiKey) {
         try {
-          console.log(
-            `Attempting chat with Google Gemini (${geminiModel})...`,
-          );
+          console.log(`Attempting chat with Google Gemini (${geminiModel})...`);
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent`;
 
           // Map history to Gemini user/model contents alternating format
@@ -343,7 +355,9 @@ export class AiService {
               `Gemini API returned status ${response.status}: ${errText}`,
             );
             if (preferredProvider === 'gemini') {
-              throw new Error(`Gemini API returned status ${response.status}: ${errText}`);
+              throw new Error(
+                `Gemini API returned status ${response.status}: ${errText}`,
+              );
             }
           }
         } catch (err) {
@@ -405,7 +419,9 @@ export class AiService {
               `OpenAI API returned status ${response.status}: ${errText}`,
             );
             if (preferredProvider === 'openai') {
-              throw new Error(`OpenAI API returned status ${response.status}: ${errText}`);
+              throw new Error(
+                `OpenAI API returned status ${response.status}: ${errText}`,
+              );
             }
           }
         } catch (err) {
