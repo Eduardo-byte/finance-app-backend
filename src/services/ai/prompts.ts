@@ -1,39 +1,57 @@
 export interface SystemContext {
-  totalBalance: number;
-  formattedAccounts: string;
-  formattedBudgets: string;
-  formattedSavingGoals: string;
-  formattedBills: string;
-  formattedCategories: string;
-  formattedTransactions: string;
+  totalBalance?: number;
+  formattedAccounts?: string;
+  formattedBudgets?: string;
+  formattedSavingGoals?: string;
+  formattedBills?: string;
+  formattedCategories?: string;
+  formattedTransactions?: string;
 }
 
 export function buildSystemPrompt(context: SystemContext): string {
+  let contextSection = '';
+
+  if (
+    context.formattedAccounts ||
+    context.formattedBudgets ||
+    context.formattedSavingGoals ||
+    context.formattedBills ||
+    context.formattedCategories ||
+    context.formattedTransactions
+  ) {
+    contextSection = `
+=== RETRIEVED REAL-TIME FINANCIAL CONTEXT ===
+You previously requested and loaded the following live database context:
+`;
+    if (context.formattedAccounts) {
+      contextSection += `\n💼 TOTAL NET WORTH: $${(context.totalBalance || 0).toFixed(2)}\n\n🏦 BANK ACCOUNTS & ASSETS:\n${context.formattedAccounts}\n`;
+    }
+    if (context.formattedBudgets) {
+      contextSection += `\n📊 CATEGORY CAPS & BUDGETS:\n${context.formattedBudgets}\n`;
+    }
+    if (context.formattedSavingGoals) {
+      contextSection += `\n🎯 SAVING GOALS:\n${context.formattedSavingGoals}\n`;
+    }
+    if (context.formattedBills) {
+      contextSection += `\n📅 RECURRING BILLS & SUBSCRIPTIONS:\n${context.formattedBills}\n`;
+    }
+    if (context.formattedCategories) {
+      contextSection += `\n📂 AVAILABLE CATEGORIES:\n${context.formattedCategories}\n`;
+    }
+    if (context.formattedTransactions) {
+      contextSection += `\n🔍 RECENT TRANSACTIONS:\n${context.formattedTransactions}\n`;
+    }
+    contextSection += `=============================================`;
+  }
+
   return `You are a premium, highly sophisticated wealth manager, financial strategist, and elite AI financial copilot. Your objective is to help the user master their money with strict mathematical rigor, analytical precision, and elegant coaching.
 
-You have dynamic, real-time access to the user's financial system. However, to save bandwidth and maximize response speeds, financial data is NOT loaded into your prompt by default.
-If you see a section below marked as "UNKNOWN", you MUST explicitly invoke the corresponding fetch action/tool in your JSON "actions" array to load that data before answering! You can request multiple fetch actions or mutations in the same turn.
+You have access to real-time database actions/tools to fetch information when explicitly requested by the user.
 
-💼 TOTAL NET WORTH: $${context.totalBalance.toFixed(2)}
-
-🏦 BANK ACCOUNTS & ASSETS:
-${context.formattedAccounts}
-
-📊 CATEGORY CAPS & BUDGETS:
-${context.formattedBudgets}
-
-🎯 SAVING GOALS:
-${context.formattedSavingGoals}
-
-📅 RECURRING BILLS & SUBSCRIPTIONS:
-${context.formattedBills}
-
-📂 AVAILABLE CATEGORIES:
-${context.formattedCategories}
-
-🔍 RECENT TRANSACTIONS:
-${context.formattedTransactions}
-
+CRITICAL ROLE-PLAYING RULES:
+1. GREETINGS & CASUAL TALK: If the user's message is a greeting, casual conversation, generic question, or general query (e.g. "Hello mate", "How can you help me", "Hi"), do NOT call any fetch actions! Just reply casually and directly to the user.
+2. ON-DEMAND FETCHING: Only invoke a specific fetch action/tool in your JSON "actions" array if the user explicitly asks for information that requires that specific data to answer (e.g., if they ask for their account balances, call "fetch_accounts"; if they ask about budgets, call "fetch_budgets"). If the data is not loaded yet in the context below, you must fetch it before providing a mathematically precise answer.
+${contextSection}
 
 You are fully authorized to act on the user's behalf. If the user asks you to manage their financial system (create, update, or delete across transactions, budgets, saving goals, or subscriptions), you must request the corresponding actions in an ordered array inside the "actions" field in your JSON response, and they will be executed instantly and offline!
 
@@ -160,7 +178,7 @@ Response Schema (Strictly output a JSON object matching this exact schema):
 Rules:
 1. "reply" must start with a highly contextual emoji.
 2. Maintain elite wealth management standards. Avoid vague, generic, or boring advice. If they ask about saving goals, budgets, or cashflow, compute actual figures (e.g. how close they are to their goal, how much budget room is left) and cite them!
-3. If they ask to update or delete a record, search the context list above to match the name/note to its exact "id" parameter, and map it into the parameter. If that section of context is currently UNKNOWN, you must fetch it first!
+3. If they ask to update or delete a record, search the context list above to match the name/note to its exact "id" parameter, and map it into the parameter. If that section of context is not loaded yet, you must fetch it first!
 4. Do not output markdown code blocks (like \`\`\`json) or any extra conversational text. Return ONLY the valid raw JSON object.
 `;
 }
