@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
+import { buildDashboardInsightsPrompt } from './ai/prompts';
 
 interface DashboardAccount {
   balance: number;
@@ -193,29 +194,7 @@ export class DashboardService {
             )
             .join('\n') || 'No recurring bills';
 
-        const systemPrompt = `You are a Senior Portfolio Wealth Strategist and Premium Finance Expert. Analyze the user's real-time financial stats with high mathematical rigor and generate expert-grade, personalized advice.
-Return your response STRICTLY as a JSON object with this exact structure:
-{
-  "insights": [
-    "Insight 1 (dashboard: expert wealth advice, starting with an emoji, 1 sentence max)",
-    "Insight 2 (dashboard: budget efficiency evaluation, starting with an emoji, 1 sentence max)",
-    "Insight 3 (dashboard: cashflow liquidity optimization, starting with an emoji, 1 sentence max)"
-  ],
-  "pageInsights": {
-    "accounts": "A mathematically rigorous wealth-coaching insight starting with an emoji analyzing savings pot targets, liquidity distributions, or net worth composition based on their accounts.",
-    "budgets": "An analytical budget critique starting with an emoji mapping category caps, overspending warnings, or budget health efficiency scores, giving concrete recommendations on what to trim.",
-    "transactions": "A speed-of-spend / transaction behavior analysis starting with an emoji, highlighting cash leakage, note reviews, or transaction frequency insights.",
-    "analytics": "A high-end trend analysis starting with an emoji evaluating their spending distributions by Category and Nature of Expense, pointing out where cash flows are highly concentrated."
-  }
-}
-
-Rules:
-1. Every single insight must start with a highly contextual emoji.
-2. Every insight must contain actual financial intelligence: cite concrete numbers (balances, specific transaction notes, budget scores, etc.) when relevant, rather than generic tips.
-3. Keep each response blazingly short, sophisticated, and direct (exactly 1 sentence maximum per key).
-4. Strictly write in English and use "$" for currency.
-5. Do not include any markdown format blocks, backticks, or JSON commentary. Return ONLY the valid raw JSON.
-`;
+        const systemPrompt = buildDashboardInsightsPrompt();
 
         const userPrompt = `
 Here is my current financial status:
