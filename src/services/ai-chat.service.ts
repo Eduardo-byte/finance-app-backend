@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
+import { AiChatRepository } from 'src/repositories/ai-chat.repository';
 import {
   Account,
   Category,
@@ -11,7 +11,6 @@ import {
   AgentData,
 } from './ai/types';
 import { buildSystemPrompt, SystemContext } from './ai/prompts';
-import { executeAction } from './ai/actions';
 
 interface FetchedState {
   accounts: { loaded: boolean; data: Account[] | null };
@@ -97,14 +96,10 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
 @Injectable()
 export class AiChatService {
   constructor(
-    private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
+    private readonly aiChatRepository: AiChatRepository,
   ) {
     // Initialized
-  }
-
-  private getClient() {
-    return this.supabaseService.getClient();
   }
 
   async processChat(
@@ -113,11 +108,8 @@ export class AiChatService {
     provider = 'local',
     model?: string,
   ) {
-    const supabase = this.getClient();
-
-    const userRes = await supabase.auth.getUser();
-    const user = userRes.data.user;
-    if (!user) throw new Error('User not found');
+    // Get actual user from auth through the repository
+    const user = await this.aiChatRepository.getUser();
 
     const fetchedState: FetchedState = {
       accounts: { loaded: false, data: null },
@@ -177,15 +169,15 @@ export class AiChatService {
 
       if (hasMutation) {
         if (!fetchedState.categories.loaded) {
-          const res = await supabase.from('categories').select('*');
+          const res = await this.aiChatRepository.fetchCategories();
           fetchedState.categories = {
             loaded: true,
-            data: res.data as Category[],
+            data: res,
           };
         }
         if (!fetchedState.accounts.loaded) {
-          const res = await supabase.from('accounts').select('*');
-          fetchedState.accounts = { loaded: true, data: res.data as Account[] };
+          const res = await this.aiChatRepository.fetchAccounts();
+          fetchedState.accounts = { loaded: true, data: res };
         }
       }
 
@@ -193,46 +185,40 @@ export class AiChatService {
         const { type, parameters = {} } = action;
 
         if (type === 'fetch_accounts') {
-          const res = await supabase.from('accounts').select('*');
-          fetchedState.accounts = { loaded: true, data: res.data as Account[] };
+          const res = await this.aiChatRepository.fetchAccounts();
+          fetchedState.accounts = { loaded: true, data: res };
           hasFetchActions = true;
           console.log('AI Agent dynamically executed: fetch_accounts');
         } else if (type === 'fetch_categories') {
-          const res = await supabase.from('categories').select('*');
+          const res = await this.aiChatRepository.fetchCategories();
           fetchedState.categories = {
             loaded: true,
-            data: res.data as Category[],
+            data: res,
           };
           hasFetchActions = true;
           console.log('AI Agent dynamically executed: fetch_categories');
         } else if (type === 'fetch_transactions') {
           const limit =
             typeof parameters.limit === 'number' ? parameters.limit : 15;
-          const res = await supabase
-            .from('transactions')
-            .select('*, categories(name)')
-            .order('date', { ascending: false })
-            .limit(limit);
+          const res = await this.aiChatRepository.fetchTransactions(limit);
           fetchedState.recentTransactions = {
             loaded: true,
-            data: res.data as Transaction[],
+            data: res,
           };
           hasFetchActions = true;
           console.log(
             `AI Agent dynamically executed: fetch_transactions (limit: ${limit})`,
           );
         } else if (type === 'fetch_budgets') {
-          const res = await supabase
-            .from('budgets')
-            .select('*, categories(name)');
-          fetchedState.budgets = { loaded: true, data: res.data as Budget[] };
+          const res = await this.aiChatRepository.fetchBudgets();
+          fetchedState.budgets = { loaded: true, data: res };
           hasFetchActions = true;
           console.log('AI Agent dynamically executed: fetch_budgets');
         } else if (type === 'fetch_saving_goals') {
-          const res = await supabase.from('saving_goals').select('*');
+          const res = await this.aiChatRepository.fetchSavingGoals();
           fetchedState.savingGoals = {
             loaded: true,
-            data: res.data as SavingGoal[],
+            data: res,
           };
           hasFetchActions = true;
           console.log('AI Agent dynamically executed: fetch_saving_goals');
@@ -240,13 +226,10 @@ export class AiChatService {
           type === 'fetch_recurring_transactions' ||
           type === 'fetch_recurring_bills'
         ) {
-          const res = await supabase
-            .from('recurring_transactions')
-            .select('*')
-            .eq('is_active', true);
+          const res = await this.aiChatRepository.fetchRecurringBills();
           fetchedState.recurringBills = {
             loaded: true,
-            data: res.data as RecurringBill[],
+            data: res,
           };
           hasFetchActions = true;
           console.log(
@@ -255,8 +238,7 @@ export class AiChatService {
         } else {
           // Mutation action
           try {
-            const result = await executeAction(
-              supabase,
+            const result = await this.aiChatRepository.executeAction(
               action,
               user,
               fetchedState.categories.data || [],

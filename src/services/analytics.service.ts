@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from 'src/db/supabase.service';
+import { TransactionsRepository } from 'src/repositories/transactions.repository';
 
 interface AnalyticsTransaction {
   amount: number;
@@ -16,13 +16,9 @@ interface AnalyticsTransaction {
 
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly supabaseService: SupabaseService) {
-    // Initialized
-  }
-
-  private getClient() {
-    return this.supabaseService.getClient();
-  }
+  constructor(
+    private readonly transactionsRepository: TransactionsRepository,
+  ) {}
 
   async getAnalytics(month?: string, year?: string) {
     const activeMonth = month || (new Date().getMonth() + 1).toString();
@@ -39,15 +35,10 @@ export class AnalyticsService {
       1,
     ).toISOString();
 
-    const { data, error: categoryError } = await this.getClient()
-      .from('transactions')
-      .select('amount, type, expense_nature, categories(name, icon)')
-      .gte('date', startDate)
-      .lt('date', endDate);
-
-    if (categoryError) throw categoryError;
-
-    const categoryData = data as AnalyticsTransaction[] | null;
+    const categoryData = (await this.transactionsRepository.getAnalyticsData(
+      startDate,
+      endDate,
+    )) as unknown as AnalyticsTransaction[] | null;
 
     const byCategoryMap: Record<string, { value: number; color?: string }> = {};
     const byNatureMap: Record<string, { value: number; color?: string }> = {};
