@@ -1,35 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import { SupabaseService } from 'src/db/supabase.service';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
 
 @Injectable()
 export class AccountsService {
-  constructor(private readonly supabaseService: SupabaseService) {
-    // Initialized
-  }
-
-  private getClient() {
-    return this.supabaseService.getClient();
-  }
+  constructor(private readonly accountsRepository: AccountsRepository) {}
 
   async getAll(): Promise<Record<string, unknown>[]> {
-    const response = await this.getClient().from('accounts').select('*');
-
-    if (response.error) throw response.error;
-    return (response.data as Record<string, unknown>[]) || [];
+    return this.accountsRepository.getAll();
   }
 
   async create(
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
-    const response = await this.getClient()
-      .from('accounts')
-      .insert({ ...body, user_id: userId })
-      .select()
-      .single();
-
-    if (response.error) throw response.error;
-    return response.data as Record<string, unknown>;
+    return this.accountsRepository.create(body, userId);
   }
 
   async update(
@@ -37,26 +21,10 @@ export class AccountsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
-    const response = await this.getClient()
-      .from('accounts')
-      .update(body)
-      .eq('id', id)
-      .eq('user_id', userId)
-      .select()
-      .single();
-
-    if (response.error) throw response.error;
-    return response.data as Record<string, unknown>;
+    return this.accountsRepository.update(id, body, userId);
   }
 
   async delete(id: string, userId: string) {
-    const { error } = await this.getClient()
-      .from('accounts')
-      .delete()
-      .eq('id', id)
-      .eq('user_id', userId);
-
-    if (error) throw error;
-    return { success: true };
+    return this.accountsRepository.delete(id, userId);
   }
 }

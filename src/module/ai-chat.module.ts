@@ -4,10 +4,11 @@ import { AuthModule } from 'src/auth/auth.module';
 import { AiModule } from './ai.module';
 import { AiChatController } from 'src/controllers/ai-chat.controller';
 import { AiChatService } from 'src/services/ai-chat.service';
+import { AiChatRepository } from 'src/repositories/ai-chat.repository';
 
 @Module({
   imports: [SupabaseModule, AuthModule, AiModule],
   controllers: [AiChatController],
-  providers: [AiChatService],
+  providers: [AiChatService, AiChatRepository],
 })
 export class AiChatModule {}
