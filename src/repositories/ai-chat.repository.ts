@@ -16,7 +16,7 @@ import {
 
 @Injectable()
 export class AiChatRepository {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) { }
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -133,6 +133,7 @@ export class AiChatRepository {
           .single();
 
         if (catRes.error) throw catRes.error;
+        categories.push(catRes.data as Category);
         actionExecutedResult = {
           type: 'create_category',
           data: catRes.data as Record<string, unknown>,
@@ -197,6 +198,7 @@ export class AiChatRepository {
               .single();
 
             if (createRes.error) throw createRes.error;
+            categories.push(createRes.data as Category);
             categoryId = (createRes.data as Category).id;
             console.log(
               `AI Agent auto-created missing Category: ${category_name}`,
@@ -317,6 +319,7 @@ export class AiChatRepository {
           .select()
           .single();
         if (catRes.error) throw catRes.error;
+        categories.push(catRes.data as Category);
         categoryId = (catRes.data as Category).id;
       }
 
