@@ -6,6 +6,6 @@ export const AI_MODELS = {
     defaultModel: 'gemini-2.5-flash-lite',
   },
   openai: {
-    defaultModel: 'gpt-5-nano',
+    defaultModel: 'gpt-4.1-nano',
   },
 };

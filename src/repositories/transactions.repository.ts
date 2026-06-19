@@ -1,0 +1,95 @@
+import { Injectable } from '@nestjs/common';
+import { SupabaseService } from 'src/db/supabase.service';
+
+@Injectable()
+export class TransactionsRepository {
+  constructor(private readonly supabaseService: SupabaseService) {}
+
+  private getClient() {
+    return this.supabaseService.getClient();
+  }
+
+  async getAll(options?: {
+    month?: string;
+    year?: string;
+    limit?: number;
+  }): Promise<Record<string, unknown>[]> {
+    let query = this.getClient()
+      .from('transactions')
+      .select('*, categories(name, icon), accounts(name)');
+
+    if (options?.month && options?.year) {
+      const parsedYear = parseInt(options.year);
+      const parsedMonth = parseInt(options.month);
+      const startDate = new Date(parsedYear, parsedMonth - 1, 1).toISOString();
+      const endDate = new Date(parsedYear, parsedMonth, 1).toISOString();
+      query = query.gte('date', startDate).lt('date', endDate);
+    }
+
+    query = query.order('date', { ascending: false });
+
+    if (typeof options?.limit === 'number') {
+      query = query.limit(options.limit);
+    }
+
+    const response = await query;
+    if (response.error) throw response.error;
+    return (response.data as Record<string, unknown>[]) || [];
+  }
+
+  async getAnalyticsData(
+    startDate: string,
+    endDate: string,
+  ): Promise<Record<string, unknown>[]> {
+    const response = await this.getClient()
+      .from('transactions')
+      .select('amount, type, expense_nature, categories(name, icon)')
+      .gte('date', startDate)
+      .lt('date', endDate);
+
+    if (response.error) throw response.error;
+    return response.data || [];
+  }
+
+  async create(
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('transactions')
+      .insert({ ...body, user_id: userId })
+      .select()
+      .single();
+
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
+  }
+
+  async update(
+    id: string,
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('transactions')
+      .update(body)
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
+  }
+
+  async delete(id: string, userId: string): Promise<{ success: boolean }> {
+    const { error } = await this.getClient()
+      .from('transactions')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (error) throw error;
+    return { success: true };
+  }
+}
