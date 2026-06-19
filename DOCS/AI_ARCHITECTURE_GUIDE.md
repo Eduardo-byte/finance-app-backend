@@ -63,9 +63,11 @@ Our platform enforces **reliability-first engineering** using dual-tier fallback
 ### 4.1 LLM Provider Fallbacks
 
 - When a user submits a chat query, the backend `AiService` automatically manages the connection status. If a preferred cloud provider or local server times out or fails (e.g. local Ollama offline), it intercepts the exception and seamlessly reroutes the prompt to the cloud defaults:
-  - **OpenAI Preferred**: Defaults immediately to **`gpt-5-nano`** ($0.05/$0.40).
+  - **OpenAI Preferred**: Defaults immediately to **`gpt-4.1-nano`** ($0.05/$0.40).
   - **Gemini/Cloud Preferred**: Defaults immediately to **`gemini-2.5-flash-lite`** ($0.10/$0.40).
 
 ### 4.2 AI Insight Tips Rule-Based Fallback Engine
 
-When fetching dashboard statistics and page-specific insight headers via the `dashboard-stats` endpoint, the system relies on Gemini's cheapest model `gemini-2.5-flash-lite` to render mathematical advice. If all providers are unreachable, the backend calculations fallback to static rules (e.g. Empty Command Center, Paycheck Alert, Savings Rate Evaluator, etc.), ensuring constant liquidity and budgets tracking with high precision!
+When fetching dashboard statistics and page-specific insight headers via the `dashboard/stats` endpoint, the system utilizes the fault-tolerant `AiService.getAiCompletion` with the `'local'` preferred provider routing. 
+
+This means the engine tries the cost-free local Ollama server first (if available/configured), and seamlessly falls back to Gemini (`gemini-2.5-flash-lite`) and then OpenAI (`gpt-4.1-nano`) if local services are unreachable. If all AI providers are offline or timed out, the backend calculations seamlessly fallback to static rules (e.g. Empty Command Center, Paycheck Alert, Savings Rate Evaluator, etc.), ensuring constant liquidity and budgets tracking with high precision!
