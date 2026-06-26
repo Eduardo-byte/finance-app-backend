@@ -73,8 +73,8 @@ As a rule:
 > ### **CRITICAL TESTING RULE**
 >
 > - You **MUST ALWAYS** run tests when you finish any task or milestone to verify implementation correctness before marking it done.
-> - Jest tests (both unit and integration tests) **MUST ALWAYS** be created under `/Users/eduardobrito/Desktop/web2/web2-power-bi-microservice/test`. No spec/test files should be placed inside `src/`.
-> - Manual and automated testing scripts (utility triggers) **MUST ALWAYS** be placed under `/Users/eduardobrito/Desktop/web2/web2-power-bi-microservice/test/scripts`.
+> - Jest tests (both unit and integration tests) **MUST ALWAYS** be created under `/Users/eduardobrito/Desktop/finance-app-backend/test`. No spec/test files should be placed inside `src/`.
+> - Manual and automated testing scripts (utility triggers) **MUST ALWAYS** be placed under `/Users/eduardobrito/Desktop/finance-app-backend/test/scripts`.
 
 Every backend service method, business rule, or logic-heavy function must have corresponding tests.
 
@@ -150,6 +150,8 @@ A frontend-related task is not complete until this testing section exists in the
 ---
 
 ## 7. Documentation Must Be Updated
+file to update  with the completed tasks: 
+/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md
 
 After every completed task, update the documentation.
 
