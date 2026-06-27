@@ -52,4 +52,25 @@ export class TransactionsController {
   async delete(@Query('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.transactionsService.delete(id, req.user.id);
   }
+
+  @Get('recurring')
+  async getRecurring(@Req() req: AuthenticatedRequest) {
+    return this.transactionsService.getRecurring(req.user.id);
+  }
+
+  @Post('recurring')
+  async createRecurring(
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.transactionsService.createRecurring(body, req.user.id);
+  }
+
+  @Delete('recurring')
+  async deleteRecurring(
+    @Query('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.transactionsService.deleteRecurring(id, req.user.id);
+  }
 }

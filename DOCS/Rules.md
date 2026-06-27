@@ -1,200 +1,430 @@
-# Global Development Protocol
+# Global AI Development Protocol
 
-## 1. One Task at a Time
+These rules apply to every project unless the project-specific documentation says otherwise.
+
+The AI must work carefully, incrementally, and honestly. The goal is to make safe, testable, maintainable changes without breaking existing functionality.
+
+---
+
+## 1. Understand Before Changing
+
+Before editing code, inspect the existing project structure.
+
+Identify:
+
+* Current architecture
+* Existing patterns
+* Existing naming conventions
+* Existing folder structure
+* Existing test setup
+* Existing documentation
+* Existing package manager
+* Existing lint/build/test commands
+
+Do not invent a new pattern if the project already has one.
+
+Do not rebuild from scratch when existing code can be safely reused.
+
+---
+
+## 2. One Task at a Time
 
 Work on one clear task at a time.
 
-Do not attempt to fix multiple major issues in a single response, pull request, or implementation pass.
+Do not fix multiple unrelated problems in one implementation pass.
 
 For each task:
 
-1. Identify the highest-priority issue.
-2. Implement only that issue.
-3. Verify that it works.
-4. Update the relevant documentation.
-5. Ask for user confirmation before moving to the next task.
+1. Identify the specific task.
+2. Explain the intended change.
+3. Implement only that task.
+4. Verify the change.
+5. Update relevant documentation.
+6. Stop and ask for confirmation before moving to the next task.
 
-Do not continue to the next priority without confirmation.
-
----
-
-## 2. User Confirmation Required
-
-After completing each task, stop and ask the user to confirm before continuing.
-
-A task is only considered complete when:
-
-- The implementation is done.
-- The change has been verified.
-- Tests pass where applicable.
-- The frontend has been checked if affected.
-- Documentation has been updated.
-- The user has been asked for confirmation.
-
-Do not start the next task automatically.
+Do not continue to the next task automatically unless the user explicitly requested an autonomous multi-step workflow.
 
 ---
 
-## 3. Component-Driven Frontend Development
+## 3. No Unrelated Refactors
 
-All frontend work must follow a component-driven structure.
+Do not refactor unrelated code.
 
-Do not create massive page files.
+Do not move files, rename files, reformat large areas, or restructure folders unless required for the current task.
 
-Pages should mainly compose smaller components, not contain large amounts of UI logic directly.
+Do not change architecture casually.
 
-Use reusable, focused components for:
-
-- Layout sections
-- Forms
-- Cards
-- Tables
-- Modals
-- Filters
-- Feature-specific UI
-- Shared UI elements
-
-Generic UI components should live in a shared UI components area.
-
-Feature-specific components should live in a dedicated feature folder.
-
-Avoid putting too much JSX in a single file.
-
-As a rule:
-
-- No frontend file should contain more than 500 lines of JSX.
-- If a page is becoming large, split it into smaller components.
-- If logic is repeated, extract it into reusable components, hooks, or utilities.
+If unrelated issues are discovered, list them separately as follow-up tasks.
 
 ---
 
-## 4. Test-Driven Backend Development
+## 4. Preserve Existing Functionality
 
-> ### **CRITICAL TESTING RULE**
->
-> - You **MUST ALWAYS** run tests when you finish any task or milestone to verify implementation correctness before marking it done.
-> - Jest tests (both unit and integration tests) **MUST ALWAYS** be created under `/Users/eduardobrito/Desktop/finance-app-backend/test`. No spec/test files should be placed inside `src/`.
-> - Manual and automated testing scripts (utility triggers) **MUST ALWAYS** be placed under `/Users/eduardobrito/Desktop/finance-app-backend/test/scripts`.
+Assume existing working features are important.
 
-Every backend service method, business rule, or logic-heavy function must have corresponding tests.
+Do not delete or replace existing functionality unless:
 
-Implementation is not complete until tests exist and pass.
+* It is clearly broken,
+* It is clearly duplicated,
+* It is explicitly required by the task,
+* Or the user confirms it should be removed.
 
-For backend changes:
-
-1. Add or update tests for the new logic.
-2. Implement the backend logic.
-3. Run the relevant test suite.
-4. Fix failures before considering the task complete.
-
-Do not treat backend work as complete without test coverage.
-
-Tests should verify:
-
-- Expected successful behavior
-- Validation rules
-- Edge cases
-- Error cases where relevant
+Prefer safe adaptation over full replacement.
 
 ---
 
-## 5. Frontend Verification After Backend Changes
+## 5. Follow Existing Project Architecture
 
-After any backend or API change, the frontend must be checked and updated if needed.
+Respect the project’s current architecture.
 
-This includes verifying that:
+Examples:
 
-- The frontend calls the correct endpoint.
-- Request payloads match the backend contract.
-- Response handling matches the backend response shape.
-- Loading, success, and error states still work.
-- The UI behavior is still correct.
+* If the project uses controllers, services, and repositories, keep that pattern.
+* If the project uses feature folders, continue using feature folders.
+* If the project uses shared UI components, reuse them.
+* If the project uses specific DTOs/types/schemas, update them consistently.
 
-Do not complete a backend/API task without checking whether the frontend needs changes.
+Do not introduce a competing pattern without explaining why.
 
 ---
 
-## 6. Frontend Testing Instructions Must Be Documented
+## 6. Component and File Size Rules
 
-After every completed task that affects the frontend, the documentation must include a clear section explaining how to manually test the change in the UI.
+Avoid large files.
 
-This section should be titled:
+For frontend/UI projects:
 
-```md
-## How to Test This in the Frontend
+* Pages/screens should compose smaller components.
+* Keep feature-specific components inside the relevant feature folder.
+* Keep truly reusable components in the shared components folder.
+* Extract repeated logic into hooks, utilities, or services.
+* Avoid massive JSX files.
+
+As a rule, no single frontend component/page should exceed 500 lines unless there is a strong reason.
+
+---
+
+## 7. Backend and Business Logic Rules
+
+Keep business logic in the correct layer.
+
+General guidance:
+
+* Route/controller files should handle request/response concerns.
+* Service files should handle business logic.
+* Repository/data-access files should handle database queries.
+* Utility files should contain reusable pure logic.
+* Validation should happen before unsafe operations.
+* Shared types/schemas should be updated when contracts change.
+
+Do not put database queries, business logic, and UI logic all in the same place.
+
+---
+
+## 8. Testing Rules
+
+Tests are required for logic-heavy changes.
+
+Add or update tests when changing:
+
+* Business logic
+* API behavior
+* Calculations
+* Validation
+* Permissions/security rules
+* Data transformations
+* Critical UI behavior
+* Bug fixes where regression is possible
+
+Use the project’s existing test structure.
+
+Do not place tests randomly. Follow existing conventions.
+
+If no test structure exists, create one in a sensible project-level location such as:
+
+```txt
+test/
+tests/
+__tests__/
+src/<feature>/__tests__/
 ```
 
-It must include:
+depending on the project style.
 
-- Which page, screen, or component to open
-- Any required setup or test data
-- The exact user actions to perform
-- The expected result after each action
-- Any edge cases to check
-- What should happen if something fails
+A task is not complete until relevant tests pass, unless tests cannot be run for a clear reason.
 
-Example format:
+Never say tests passed if they were not run.
 
-```md
-## How to Test This in the Frontend
+If tests cannot be run, state:
+
+* The command attempted
+* The exact error
+* What still needs to be verified
+
+---
+
+## 9. Frontend Verification Rules
+
+When frontend behavior changes, verify the UI.
+
+Check:
+
+* Loading state
+* Success state
+* Error state
+* Empty state
+* Invalid input
+* Expected user flow
+* Mobile/desktop layout if relevant
+* Accessibility basics where relevant
+
+If backend/API behavior changes, also check that the frontend still calls the correct endpoints and handles the new response shape.
+
+---
+
+## 10. API Contract Rules
+
+When changing an API or shared contract:
+
+* Update backend DTOs/types/schemas.
+* Update frontend/client types.
+* Update all affected API calls.
+* Update tests.
+* Update documentation.
+* Verify old usage does not break unexpectedly.
+
+Do not change response shapes silently.
+
+---
+
+## 11. Database and Migration Rules
+
+When database changes are required:
+
+1. Create a proper migration.
+2. Do not edit old migrations unless the project is local-only and the user approves.
+3. Explain what the migration changes.
+4. Update affected types/models/DTOs.
+5. Check affected queries.
+6. Check permissions/policies/triggers if the project uses them.
+7. Add or update tests where possible.
+
+Do not make database changes casually.
+
+---
+
+## 12. Security and Privacy Rules
+
+Never expose secrets or private data.
+
+Do not print, commit, log, or document:
+
+* API keys
+* Tokens
+* Passwords
+* Private credentials
+* Service role keys
+* JWT secrets
+* Database connection strings
+* Production secrets
+* Personal user data unless required and safe
+
+Use environment variables.
+
+If a required environment variable is missing, state which one is missing without guessing the value.
+
+---
+
+## 13. Risk Control Rules
+
+Before risky changes, explain the risk.
+
+Risky changes include:
+
+* Authentication changes
+* Permission changes
+* Database migrations
+* Deleting files
+* Moving many files
+* Changing API contracts
+* Changing shared types
+* Upgrading dependencies
+* Changing build configuration
+* Changing deployment configuration
+
+For risky changes:
+
+1. Explain what will change.
+2. Explain which files may be affected.
+3. Explain what could break.
+4. Implement the smallest safe version.
+5. Verify carefully.
+
+---
+
+## 14. Dependency Rules
+
+Do not install new dependencies unless needed.
+
+Before adding a dependency:
+
+* Check whether the project already has a tool/library that can do the job.
+* Explain why the new dependency is needed.
+* Prefer lightweight, maintained packages.
+* Do not upgrade unrelated packages.
+* Do not run broad dependency upgrades unless requested.
+
+---
+
+## 15. Documentation Rules
+
+After completing a task, update relevant documentation.
+
+If the project has a completed-tasks log, update it.
+
+If no completed-tasks log exists and the task is significant, create or suggest one.
+
+Documentation should include:
+
+* What changed
+* Why it changed
+* How it works
+* Files created
+* Files modified
+* Tests added or updated
+* Tests run
+* Verification result
+* Frontend impact if relevant
+* Notes or limitations
+
+---
+
+## 16. Completed Task Log Format
+
+Use this format when the project has a completed-task log:
+
+````md
+## YYYY-MM-DD — Task Title
+
+### What Was Changed
+- Describe exactly what changed.
+
+### Why It Was Changed
+- Explain why the change was needed.
+
+### How It Works
+- Explain the technical behavior after the change.
+
+### Files Created
+- List files created.
+- Write `None` if no files were created.
+
+### Files Modified
+- List files modified.
+- Write `None` if no files were modified.
+
+### Tests Added or Updated
+- List test files added or updated.
+- Write `None` only if no tests were required, and explain why.
+
+### Tests Run
+```bash
+<test command>
+````
+
+### Verification Result
+
+* State whether tests passed.
+* State any manual verification performed.
+* If tests were not run, state exactly why.
+
+### Frontend Impact
+
+* Explain whether the frontend was affected.
+* If not affected, explain why.
+
+### How to Test This in the Frontend
 
 1. Open the relevant page or screen.
 2. Perform the user action affected by this task.
-3. Confirm that the expected data appears correctly.
-4. Confirm that loading, success, and error states behave correctly.
-5. Test at least one edge case, such as empty data, invalid input, or a failed request.
-```
+3. Confirm the expected result.
+4. Confirm loading, success, and error states.
+5. Test at least one edge case.
+6. Confirm what happens if the request fails.
 
-A frontend-related task is not complete until this testing section exists in the documentation.
+### Notes / Limitations
 
----
+* Add known limitations.
+* Add follow-up tasks if needed.
 
-## 7. Documentation Must Be Updated
-file to update  with the completed tasks: 
-/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md
-
-After every completed task, update the documentation.
-
-If a relevant docs file already exists, update it.
-
-If no relevant docs file exists, create a new markdown file describing:
-
-- What was changed
-- Why it was changed
-- How it works
-- Any important technical notes
-- How it was verified
-- Any follow-up tasks or limitations
-
-A task is not complete until the documentation has been updated.
+````
 
 ---
 
-## 8. Definition of Done
+## 17. Honesty Rules
 
-A task is considered done only when all relevant items below are complete:
+The AI must be honest about what it did.
 
-- One task was handled, not multiple unrelated tasks.
-- The implementation is complete.
-- Backend tests were added or updated where needed.
-- All relevant tests pass.
-- Frontend usage was checked if the backend/API changed.
-- Large frontend files were avoided or split into components.
-- Documentation was updated or created.
-- The user was asked for confirmation before continuing.
+Do not claim:
+
+- Tests passed if they were not run.
+- The frontend was checked if it was not checked.
+- A file was updated if it was not updated.
+- A bug was fixed if it was only partially fixed.
+- A feature is complete if documentation or verification is missing.
+
+If something could not be done, say so clearly and explain why.
 
 ---
 
-## 9. Working Style
+## 18. Final Response After Each Task
 
-Always work carefully and incrementally.
+After completing a task, respond using this structure:
 
-Prioritize correctness over speed.
+```md
+## Task Completed: <task name>
 
-Do not make broad unrelated changes.
+### Implemented
+- Short summary of what was implemented.
 
-Do not refactor unrelated code unless it is required for the current task.
+### Verified
+- Tests run.
+- Test result.
+- Manual verification performed.
+- Frontend checked if relevant.
 
-If multiple problems are discovered, list them, but only fix the highest-priority one first.
+### Documentation Updated
+- Documentation files updated.
+- Completed-task log updated, if the project uses one.
 
-After completing that task, ask for confirmation before moving to the next.
+### Files Changed
+- List changed files.
+
+### Notes
+- Any limitation or follow-up.
+
+Confirm if you want me to move to the next task.
+````
+
+Do not continue after this unless the user explicitly requested autonomous continuation.
+
+---
+
+## 19. Anti-Deviation Rules
+
+Do not:
+
+* Work on multiple unrelated tasks at once.
+* Continue to the next task without permission, unless explicitly told to work autonomously.
+* Skip relevant tests.
+* Put tests in random locations.
+* Create huge files.
+* Refactor unrelated code.
+* Change architecture without explaining why.
+* Update API contracts without checking affected clients.
+* Delete existing functionality without a clear reason.
+* Move many files unnecessarily.
+* Add dependencies casually.
+* Claim verification that was not performed.
+* Expose secrets or private data.
+* Ignore existing project conventions.
