@@ -92,4 +92,40 @@ export class TransactionsRepository {
     if (error) throw error;
     return { success: true };
   }
+
+  async getRecurring(userId: string): Promise<Record<string, unknown>[]> {
+    const response = await this.getClient()
+      .from('recurring_transactions')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (response.error) throw response.error;
+    return (response.data as Record<string, unknown>[]) || [];
+  }
+
+  async createRecurring(
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('recurring_transactions')
+      .insert({ ...body, user_id: userId })
+      .select()
+      .single();
+
+    if (response.error) throw response.error;
+    return response.data as Record<string, unknown>;
+  }
+
+  async deleteRecurring(id: string, userId: string): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('recurring_transactions')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', userId);
+
+    if (response.error) throw response.error;
+    return { success: true };
+  }
 }

@@ -15,4 +15,16 @@ export class CategoriesService {
   ): Promise<Record<string, unknown>> {
     return this.categoriesRepository.create(body, userId);
   }
+
+  async update(
+    id: string,
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.categoriesRepository.update(id, body, userId);
+  }
+
+  async delete(id: string, userId: string): Promise<Record<string, unknown>> {
+    return this.categoriesRepository.delete(id, userId);
+  }
 }
