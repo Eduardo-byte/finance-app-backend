@@ -1,4 +1,4 @@
-import { AuthService } from '../src/services/auth.service';
+import { AuthService } from '../../src/services/auth.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

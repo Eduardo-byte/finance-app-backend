@@ -1,4 +1,4 @@
-import { DashboardService } from '../src/services/dashboard.service';
+import { DashboardService } from '../../src/services/dashboard.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {
@@ -22,7 +22,7 @@ export async function run() {
     generateDashboardInsights: async () => '["Mock Insight 1"]'
   };
   const dashboardService = new DashboardService(mockSupabaseServiceForDashboard as any, mockAiService as any);
-  
+
   const stats = await dashboardService.getDashboardStats(true); // skipAi = true
   assert(stats.totalBalance === 0, 'DashboardService fetches aggregated dashboard status data');
 }

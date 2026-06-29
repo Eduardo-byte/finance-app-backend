@@ -1,5 +1,5 @@
-import { AiChatService } from '../src/services/ai-chat.service';
-import { AiService } from '../src/services/ai.service';
+import { AiChatService } from '../../src/services/ai-chat.service';
+import { AiService } from '../../src/services/ai.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

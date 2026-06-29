@@ -236,45 +236,17 @@ export class AiChatService {
             'AI Agent dynamically executed: fetch_recurring_transactions',
           );
         } else {
-          // Mutation action
-          try {
-            const result = await this.aiChatRepository.executeAction(
-              action,
-              user,
-              fetchedState.categories.data || [],
-              fetchedState.accounts.data || [],
-            );
-            if (result) {
-              actionsExecutedResults.push(result);
-              lastActionResult = result;
-
-              // Dynamically update categories cache if category is created
-              if (result.type === 'create_category' && result.data) {
-                const catData = result.data as Record<string, unknown>;
-                const catId = typeof catData.id === 'string' ? catData.id : '';
-                const catName =
-                  typeof catData.name === 'string' ? catData.name : '';
-                const catType =
-                  typeof catData.type === 'string' ? catData.type : 'expense';
-
-                if (catId && catName) {
-                  if (!fetchedState.categories.data)
-                    fetchedState.categories.data = [];
-                  fetchedState.categories.data.push({
-                    id: catId,
-                    name: catName,
-                    type: catType,
-                  });
-                }
-              }
-            }
-          } catch (actionErr) {
-            console.warn(
-              `AI Copilot failed to execute sequential action "${action.type}":`,
-              actionErr instanceof Error ? actionErr.message : actionErr,
-            );
+          // Mutation action - INSTEAD of executing directly, we convert it into a DRAFT returned to the client!
+          const draft = this.mapActionToDraft(action, fetchedState);
+          if (draft) {
+            return {
+              reply: responseText || agentData.reply,
+              actionExecuted: null,
+              actionsExecuted: [],
+              draft,
+            };
           }
-        }
+        }}
       }
 
       if (hasFetchActions) {

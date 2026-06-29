@@ -1,4 +1,4 @@
-import { AiService } from '../src/services/ai.service';
+import { AiService } from '../../src/services/ai.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

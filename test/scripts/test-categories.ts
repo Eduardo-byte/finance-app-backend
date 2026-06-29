@@ -1,4 +1,4 @@
-import { CategoriesService } from '../src/services/categories.service';
+import { CategoriesService } from '../../src/services/categories.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {
@@ -10,10 +10,10 @@ export async function run() {
     delete: async (id: string, userId: string) => ({ success: true }),
   };
   const categoriesService = new CategoriesService(mockCategoriesRepo as any);
-  
+
   const cats = await categoriesService.getAll('user-1');
   assert(cats.length === 1 && cats[0].id === 'cat-1', 'CategoriesService.getAll resolves and returns matching rows');
-  
+
   const newCat = await categoriesService.create({ name: 'Travel' }, 'user-1');
   assert(newCat.id === 'cat-2' && newCat.name === 'Travel', 'CategoriesService.create resolves and returns created row');
 
