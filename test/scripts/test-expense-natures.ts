@@ -1,4 +1,4 @@
-import { ExpenseNaturesService } from '../src/services/expense-natures.service';
+import { ExpenseNaturesService } from '../../src/services/expense-natures.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

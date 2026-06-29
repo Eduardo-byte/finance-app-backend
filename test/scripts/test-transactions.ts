@@ -1,4 +1,4 @@
-import { TransactionsService } from '../src/services/transactions.service';
+import { TransactionsService } from '../../src/services/transactions.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {
