@@ -5,10 +5,18 @@ import { AiModule } from './ai.module';
 import { AiChatController } from 'src/controllers/ai-chat.controller';
 import { AiChatService } from 'src/services/ai-chat.service';
 import { AiChatRepository } from 'src/repositories/ai-chat.repository';
+import { AiToolRegistry } from 'src/services/ai/tool-registry.service';
+import { AiActionRouter } from 'src/services/ai/action-router.service';
 
 @Module({
   imports: [SupabaseModule, AuthModule, AiModule],
   controllers: [AiChatController],
-  providers: [AiChatService, AiChatRepository],
+  providers: [
+    AiChatService,
+    AiChatRepository,
+    AiToolRegistry,
+    AiActionRouter,
+  ],
 })
 export class AiChatModule {}
+

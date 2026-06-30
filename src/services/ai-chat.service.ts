@@ -9,8 +9,12 @@ import {
   RecurringBill,
   SavingGoal,
   AgentData,
+  getStringParam,
+  getFloatParam,
 } from './ai/types';
 import { buildSystemPrompt, SystemContext } from './ai/prompts';
+import { AiToolRegistry } from './ai/tool-registry.service';
+import { AiActionRouter } from './ai/action-router.service';
 
 interface FetchedState {
   accounts: { loaded: boolean; data: Account[] | null };
@@ -34,7 +38,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
     context.formattedAccounts =
       fetchedState.accounts.data
         ?.map(
-          (acc) => `- ${acc.name} (${acc.type}): $${acc.balance.toFixed(2)}`,
+          (acc) => `- ${acc.name} (${acc.type}): ${acc.balance.toFixed(2)}`,
         )
         .join('\n') || 'No accounts linked';
   }
@@ -53,7 +57,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
           const catRaw = tx.categories;
           const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
           const catName = cat?.name || 'Uncategorized';
-          return `- ${tx.type === 'income' ? 'Income' : 'Expense'}: $${tx.amount} on ${tx.date} under "${catName}" (Note: "${tx.note || ''}")`;
+          return `- ${tx.type === 'income' ? 'Income' : 'Expense'}: ${tx.amount} on ${tx.date} under "${catName}" (Note: "${tx.note || ''}")`;
         })
         .join('\n') || 'No recent transactions';
   }
@@ -65,7 +69,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
           const catRaw = b.categories;
           const cat = Array.isArray(catRaw) ? catRaw[0] : catRaw;
           const catName = cat?.name || 'Category';
-          return `- Budget for "${catName}": Limit of $${b.amount.toFixed(2)} (Month: ${b.month}/${b.year})`;
+          return `- Budget for "${catName}": Limit of ${b.amount.toFixed(2)} (Month: ${b.month}/${b.year})`;
         })
         .join('\n') || 'No category limits or budgets set';
   }
@@ -75,7 +79,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
       fetchedState.recurringBills.data
         ?.map(
           (b) =>
-            `- Recurring Subscription/Bill: $${b.amount.toFixed(2)} (${b.frequency}), Next billing date: ${b.next_run_date || 'N/A'} (Note: "${b.note || ''}")`,
+            `- Recurring Subscription/Bill: ${b.amount.toFixed(2)} (${b.frequency}), Next billing date: ${b.next_run_date || 'N/A'} (Note: "${b.note || ''}")`,
         )
         .join('\n') || 'No active recurring subscriptions or bills';
   }
@@ -85,7 +89,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
       fetchedState.savingGoals.data
         ?.map(
           (s) =>
-            `- Saving Goal: "${s.name}" - Target: $${s.target_amount.toFixed(2)}, Current Saved: $${s.current_amount.toFixed(2)} (Target Date: ${s.target_date || 'N/A'})`,
+            `- Saving Goal: "${s.name}" - Target: ${s.target_amount.toFixed(2)}, Current Saved: ${s.current_amount.toFixed(2)} (Target Date: ${s.target_date || 'N/A'})`,
         )
         .join('\n') || 'No savings goals set';
   }
@@ -98,6 +102,8 @@ export class AiChatService {
   constructor(
     private readonly aiService: AiService,
     private readonly aiChatRepository: AiChatRepository,
+    private readonly aiToolRegistry: AiToolRegistry,
+    private readonly aiActionRouter: AiActionRouter,
   ) {
     // Initialized
   }
@@ -108,9 +114,6 @@ export class AiChatService {
     provider = 'local',
     model?: string,
   ) {
-    // Get actual user from auth through the repository
-    const user = await this.aiChatRepository.getUser();
-
     const fetchedState: FetchedState = {
       accounts: { loaded: false, data: null },
       categories: { loaded: false, data: null },
@@ -121,7 +124,7 @@ export class AiChatService {
     };
 
     let reply = '';
-    let lastActionResult: Record<string, unknown> | null = null;
+    const lastActionResult: Record<string, unknown> | null = null;
     const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
 
@@ -153,18 +156,9 @@ export class AiChatService {
 
       let hasFetchActions = false;
 
-      // Auto-fetch accounts and categories for mutations if they aren't loaded yet
+      // Check if there is any mutation action
       const hasMutation = actions.some(
-        (act) =>
-          ![
-            'fetch_accounts',
-            'fetch_categories',
-            'fetch_transactions',
-            'fetch_budgets',
-            'fetch_saving_goals',
-            'fetch_recurring_transactions',
-            'fetch_recurring_bills',
-          ].includes(act.type),
+        (act) => this.aiActionRouter.routeAction(act) === 'mutation',
       );
 
       if (hasMutation) {
@@ -181,72 +175,82 @@ export class AiChatService {
         }
       }
 
+      let returnedDraftResult: any = null;
+
       for (const action of actions) {
         const { type, parameters = {} } = action;
+        const routeType = this.aiActionRouter.routeAction(action);
 
-        if (type === 'fetch_accounts') {
-          const res = await this.aiChatRepository.fetchAccounts();
-          fetchedState.accounts = { loaded: true, data: res };
-          hasFetchActions = true;
-          console.log('AI Agent dynamically executed: fetch_accounts');
-        } else if (type === 'fetch_categories') {
-          const res = await this.aiChatRepository.fetchCategories();
-          fetchedState.categories = {
-            loaded: true,
-            data: res,
-          };
-          hasFetchActions = true;
-          console.log('AI Agent dynamically executed: fetch_categories');
-        } else if (type === 'fetch_transactions') {
-          const limit =
-            typeof parameters.limit === 'number' ? parameters.limit : 15;
-          const res = await this.aiChatRepository.fetchTransactions(limit);
-          fetchedState.recentTransactions = {
-            loaded: true,
-            data: res,
-          };
-          hasFetchActions = true;
-          console.log(
-            `AI Agent dynamically executed: fetch_transactions (limit: ${limit})`,
-          );
-        } else if (type === 'fetch_budgets') {
-          const res = await this.aiChatRepository.fetchBudgets();
-          fetchedState.budgets = { loaded: true, data: res };
-          hasFetchActions = true;
-          console.log('AI Agent dynamically executed: fetch_budgets');
-        } else if (type === 'fetch_saving_goals') {
-          const res = await this.aiChatRepository.fetchSavingGoals();
-          fetchedState.savingGoals = {
-            loaded: true,
-            data: res,
-          };
-          hasFetchActions = true;
-          console.log('AI Agent dynamically executed: fetch_saving_goals');
-        } else if (
-          type === 'fetch_recurring_transactions' ||
-          type === 'fetch_recurring_bills'
-        ) {
-          const res = await this.aiChatRepository.fetchRecurringBills();
-          fetchedState.recurringBills = {
-            loaded: true,
-            data: res,
-          };
-          hasFetchActions = true;
-          console.log(
-            'AI Agent dynamically executed: fetch_recurring_transactions',
-          );
-        } else {
+        if (routeType === 'fetch') {
+          if (type === 'fetch_accounts') {
+            const res = await this.aiChatRepository.fetchAccounts();
+            fetchedState.accounts = { loaded: true, data: res };
+            hasFetchActions = true;
+            console.log('AI Agent dynamically executed: fetch_accounts');
+          } else if (type === 'fetch_categories') {
+            const res = await this.aiChatRepository.fetchCategories();
+            fetchedState.categories = {
+              loaded: true,
+              data: res,
+            };
+            hasFetchActions = true;
+            console.log('AI Agent dynamically executed: fetch_categories');
+          } else if (type === 'fetch_transactions') {
+            const limit =
+              typeof parameters.limit === 'number' ? parameters.limit : 15;
+            const res = await this.aiChatRepository.fetchTransactions(limit);
+            fetchedState.recentTransactions = {
+              loaded: true,
+              data: res,
+            };
+            hasFetchActions = true;
+            console.log(
+              `AI Agent dynamically executed: fetch_transactions (limit: ${limit})`,
+            );
+          } else if (type === 'fetch_budgets') {
+            const res = await this.aiChatRepository.fetchBudgets();
+            fetchedState.budgets = { loaded: true, data: res };
+            hasFetchActions = true;
+            console.log('AI Agent dynamically executed: fetch_budgets');
+          } else if (type === 'fetch_saving_goals') {
+            const res = await this.aiChatRepository.fetchSavingGoals();
+            fetchedState.savingGoals = {
+              loaded: true,
+              data: res,
+            };
+            hasFetchActions = true;
+            console.log('AI Agent dynamically executed: fetch_saving_goals');
+          } else if (
+            type === 'fetch_recurring_transactions' ||
+            type === 'fetch_recurring_bills'
+          ) {
+            const res = await this.aiChatRepository.fetchRecurringBills();
+            fetchedState.recurringBills = {
+              loaded: true,
+              data: res,
+            };
+            hasFetchActions = true;
+            console.log(
+              'AI Agent dynamically executed: fetch_recurring_transactions',
+            );
+          }
+        } else if (routeType === 'mutation') {
           // Mutation action - INSTEAD of executing directly, we convert it into a DRAFT returned to the client!
           const draft = this.mapActionToDraft(action, fetchedState);
           if (draft) {
-            return {
+            returnedDraftResult = {
               reply: responseText || agentData.reply,
               actionExecuted: null,
               actionsExecuted: [],
               draft,
             };
+            break;
           }
-        }}
+        }
+      }
+
+      if (returnedDraftResult) {
+        return returnedDraftResult;
       }
 
       if (hasFetchActions) {
@@ -271,6 +275,84 @@ export class AiChatService {
       actionExecuted: lastActionResult,
       actionsExecuted: actionsExecutedResults,
     };
+  }
+
+  async confirmAction(draft: any) {
+    const user = await this.aiChatRepository.getUser();
+    return this.aiChatRepository.confirmTransactionDraft(draft, user);
+  }
+
+  private mapActionToDraft(action: any, fetchedState: FetchedState) {
+    const { type, parameters = {} } = action;
+
+    if (type === 'create_transaction') {
+      const amountVal = getFloatParam(parameters, ['amount', 'value'], 0);
+      const txType = getStringParam(
+        parameters,
+        ['type', 'transaction_type'],
+        'expense',
+      ) as 'income' | 'expense';
+      const categoryName = getStringParam(parameters, [
+        'category_name',
+        'category',
+        'categoryName',
+      ]).trim();
+      const description = getStringParam(
+        parameters,
+        ['note', 'description', 'memo'],
+        categoryName || 'Logged via AI Copilot',
+      );
+
+      // Resolve Category ID if possible
+      let categoryId: string | undefined;
+      if (
+        categoryName &&
+        fetchedState.categories.loaded &&
+        fetchedState.categories.data
+      ) {
+        const matched = fetchedState.categories.data.find(
+          (c) => c.name.toLowerCase() === categoryName.toLowerCase(),
+        );
+        if (matched) {
+          categoryId = matched.id;
+        }
+      }
+
+      // Resolve Account ID (defaults to first account)
+      let accountId: string | undefined;
+      if (
+        fetchedState.accounts.loaded &&
+        fetchedState.accounts.data &&
+        fetchedState.accounts.data.length > 0
+      ) {
+        accountId = fetchedState.accounts.data[0].id;
+      }
+
+      const scopeParam = getStringParam(parameters, [
+        'scope',
+        'transaction_scope',
+      ]);
+      const scope =
+        scopeParam === 'private' ||
+        scopeParam === 'shared' ||
+        scopeParam === 'household'
+          ? scopeParam
+          : 'household'; // default scope as per PRD/rules
+
+      return {
+        amount: amountVal,
+        description,
+        categoryName: categoryName || 'Uncategorized',
+        categoryId,
+        accountId,
+        type: txType,
+        scope,
+        confidence: 0.95,
+        needsConfirmation: true,
+      };
+    }
+
+    return null;
   }
 
   /**
