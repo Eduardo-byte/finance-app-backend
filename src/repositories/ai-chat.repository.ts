@@ -528,4 +528,83 @@ export class AiChatRepository {
 
     return actionExecutedResult;
   }
+
+  async confirmTransactionDraft(
+    draft: {
+      amount: number;
+      type: string;
+      categoryName?: string;
+      categoryId?: string;
+      accountId?: string;
+      description?: string;
+      scope?: string;
+      date?: string;
+    },
+    user: User,
+  ): Promise<Record<string, unknown>> {
+    const supabase = this.getClient();
+
+    // 1. Resolve Category ID
+    let categoryId = draft.categoryId;
+    const categoryName = draft.categoryName;
+    if (!categoryId && categoryName) {
+      const categories = await this.fetchCategories();
+      const matched = categories.find(
+        (c) => c.name.toLowerCase() === categoryName.toLowerCase(),
+      );
+      if (matched) {
+        categoryId = matched.id;
+      } else {
+        const catRes = await supabase
+          .from('categories')
+          .insert({
+            name: categoryName,
+            type: draft.type || 'expense',
+            user_id: user.id,
+          })
+          .select()
+          .single();
+        if (catRes.error) throw catRes.error;
+        categoryId = catRes.data.id;
+      }
+    }
+
+    // 2. Resolve Account ID
+    let accountId = draft.accountId;
+    if (!accountId) {
+      const accounts = await this.fetchAccounts();
+      if (accounts && accounts.length > 0) {
+        accountId = accounts[0].id;
+      } else {
+        throw new Error(
+          'No financial accounts available to log this transaction.',
+        );
+      }
+    }
+
+    // 3. Create the transaction
+    const date = draft.date || new Date().toISOString().split('T')[0];
+    const scope = draft.scope || 'household';
+    const isHidden = scope === 'private';
+
+    const txRes = await supabase
+      .from('transactions')
+      .insert({
+        user_id: user.id,
+        account_id: accountId,
+        category_id: categoryId || null,
+        amount: draft.amount,
+        type: draft.type || 'expense',
+        date,
+        note: draft.description || 'Confirmed via AI Assistant',
+        scope,
+        is_hidden: isHidden,
+      })
+      .select()
+      .single();
+
+    if (txRes.error) throw txRes.error;
+    return txRes.data as Record<string, unknown>;
+  }
 }
+
