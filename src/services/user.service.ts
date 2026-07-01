@@ -10,6 +10,17 @@ export class UserService {
     return this.userRepository.getAll();
   }
 
+  async getProfile(userId: string): Promise<Record<string, unknown>> {
+    return this.userRepository.getProfile(userId);
+  }
+
+  async updateProfile(
+    userId: string,
+    body: { payday_day?: number; minimum_safe_buffer?: number },
+  ): Promise<Record<string, unknown>> {
+    return this.userRepository.updateProfile(userId, body);
+  }
+
   getHello(): string {
     return 'Hello World!';
   }

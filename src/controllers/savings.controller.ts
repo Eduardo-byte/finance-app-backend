@@ -43,7 +43,8 @@ export class SavingsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.savingsService.update(id, body, req.user.id);
+    const savingsId = id || (body?.id as string);
+    return this.savingsService.update(savingsId, body, req.user.id);
   }
 
   @Delete()

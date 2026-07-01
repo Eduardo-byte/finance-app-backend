@@ -45,7 +45,8 @@ export class TransactionsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.transactionsService.update(id, body, req.user.id);
+    const transactionId = id || (body?.id as string);
+    return this.transactionsService.update(transactionId, body, req.user.id);
   }
 
   @Delete()
