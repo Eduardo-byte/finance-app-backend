@@ -68,7 +68,8 @@ describe('AiChatService', () => {
     });
 
     it('should extract JSON from surrounding text', () => {
-      const text = 'Here is the response: {"reply": "hello", "actions": []} hope that helps!';
+      const text =
+        'Here is the response: {"reply": "hello", "actions": []} hope that helps!';
       const result = (service as any).cleanAndParseJson(text);
       expect(result).toEqual({ reply: 'hello', actions: [] });
     });
@@ -88,8 +89,14 @@ describe('AiChatService', () => {
       };
 
       const fetchedState = {
-        accounts: { loaded: true, data: [{ id: 'acc-1', name: 'Main', type: 'checking', balance: 100 }] },
-        categories: { loaded: true, data: [{ id: 'cat-1', name: 'Groceries', type: 'expense' }] },
+        accounts: {
+          loaded: true,
+          data: [{ id: 'acc-1', name: 'Main', type: 'checking', balance: 100 }],
+        },
+        categories: {
+          loaded: true,
+          data: [{ id: 'cat-1', name: 'Groceries', type: 'expense' }],
+        },
         recentTransactions: { loaded: false, data: null },
         budgets: { loaded: false, data: null },
         recurringBills: { loaded: false, data: null },

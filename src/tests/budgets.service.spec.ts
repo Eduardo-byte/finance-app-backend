@@ -38,7 +38,9 @@ describe('BudgetsService', () => {
 
   describe('getAll', () => {
     it('should return all budgets for a user', async () => {
-      const mockResult = [{ id: 'bud-1', category_id: 'cat-1', amount: 500, user_id: 'user-1' }];
+      const mockResult = [
+        { id: 'bud-1', category_id: 'cat-1', amount: 500, user_id: 'user-1' },
+      ];
       mockBudgetsRepository.getAll.mockResolvedValue(mockResult);
 
       const result = await service.getAll('user-1');
@@ -50,7 +52,12 @@ describe('BudgetsService', () => {
   describe('create', () => {
     it('should create a new budget', async () => {
       const body = { category_id: 'cat-1', amount: 500 };
-      const mockResult = { id: 'bud-1', category_id: 'cat-1', amount: 500, user_id: 'user-1' };
+      const mockResult = {
+        id: 'bud-1',
+        category_id: 'cat-1',
+        amount: 500,
+        user_id: 'user-1',
+      };
       mockBudgetsRepository.create.mockResolvedValue(mockResult);
 
       const result = await service.create(body, 'user-1');
@@ -61,7 +68,12 @@ describe('BudgetsService', () => {
 
   describe('update', () => {
     it('should update a budget amount', async () => {
-      const mockResult = { id: 'bud-1', category_id: 'cat-1', amount: 600, user_id: 'user-1' };
+      const mockResult = {
+        id: 'bud-1',
+        category_id: 'cat-1',
+        amount: 600,
+        user_id: 'user-1',
+      };
       mockBudgetsRepository.update.mockResolvedValue(mockResult);
 
       const result = await service.update('bud-1', 600, 'user-1');

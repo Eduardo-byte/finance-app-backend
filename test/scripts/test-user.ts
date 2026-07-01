@@ -8,9 +8,15 @@ export async function run() {
   };
   const userService = new UserService(mockUserRepo as any);
 
-  assert(userService.getHello() === 'Hello World!', 'UserService.getHello returns "Hello World!" message');
+  assert(
+    userService.getHello() === 'Hello World!',
+    'UserService.getHello returns "Hello World!" message',
+  );
   const allUsers = await userService.getAll();
-  assert(allUsers.length === 1 && allUsers[0].email === 'user@example.com', 'UserService.getAll resolves and returns matching rows');
+  assert(
+    allUsers.length === 1 && allUsers[0].email === 'user@example.com',
+    'UserService.getAll resolves and returns matching rows',
+  );
 }
 
 if (require.main === module) {

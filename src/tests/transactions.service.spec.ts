@@ -41,11 +41,16 @@ describe('TransactionsService', () => {
 
   describe('getAll', () => {
     it('should return transactions filtered by month and year', async () => {
-      const mockResult = [{ id: 'tx-1', amount: 50, month: '06', year: '2026' }];
+      const mockResult = [
+        { id: 'tx-1', amount: 50, month: '06', year: '2026' },
+      ];
       mockTransactionsRepository.getAll.mockResolvedValue(mockResult);
 
       const result = await service.getAll('06', '2026');
-      expect(repository.getAll).toHaveBeenCalledWith({ month: '06', year: '2026' });
+      expect(repository.getAll).toHaveBeenCalledWith({
+        month: '06',
+        year: '2026',
+      });
       expect(result).toEqual(mockResult);
     });
   });
@@ -97,7 +102,12 @@ describe('TransactionsService', () => {
 
     it('should create a recurring bill', async () => {
       const body = { name: 'Spotify', amount: 10 };
-      const mockResult = { id: 'rec-2', name: 'Spotify', amount: 10, user_id: 'user-1' };
+      const mockResult = {
+        id: 'rec-2',
+        name: 'Spotify',
+        amount: 10,
+        user_id: 'user-1',
+      };
       mockTransactionsRepository.createRecurring.mockResolvedValue(mockResult);
 
       const result = await service.createRecurring(body, 'user-1');
@@ -110,7 +120,10 @@ describe('TransactionsService', () => {
       mockTransactionsRepository.deleteRecurring.mockResolvedValue(mockResult);
 
       const result = await service.deleteRecurring('rec-1', 'user-1');
-      expect(repository.deleteRecurring).toHaveBeenCalledWith('rec-1', 'user-1');
+      expect(repository.deleteRecurring).toHaveBeenCalledWith(
+        'rec-1',
+        'user-1',
+      );
       expect(result).toEqual(mockResult);
     });
   });

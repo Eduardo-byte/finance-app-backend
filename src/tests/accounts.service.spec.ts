@@ -38,7 +38,9 @@ describe('AccountsService', () => {
 
   describe('getAll', () => {
     it('should return all accounts', async () => {
-      const mockResult = [{ id: 'acc-1', name: 'Main Checking', balance: 5000 }];
+      const mockResult = [
+        { id: 'acc-1', name: 'Main Checking', balance: 5000 },
+      ];
       mockAccountsRepository.getAll.mockResolvedValue(mockResult);
 
       const result = await service.getAll();
@@ -50,7 +52,12 @@ describe('AccountsService', () => {
   describe('create', () => {
     it('should create a new account', async () => {
       const body = { name: 'Savings', balance: 1000 };
-      const mockResult = { id: 'acc-2', name: 'Savings', balance: 1000, user_id: 'user-1' };
+      const mockResult = {
+        id: 'acc-2',
+        name: 'Savings',
+        balance: 1000,
+        user_id: 'user-1',
+      };
       mockAccountsRepository.create.mockResolvedValue(mockResult);
 
       const result = await service.create(body, 'user-1');
@@ -62,7 +69,12 @@ describe('AccountsService', () => {
   describe('update', () => {
     it('should update an account', async () => {
       const body = { name: 'Main Checking Edited' };
-      const mockResult = { id: 'acc-1', name: 'Main Checking Edited', balance: 5000, user_id: 'user-1' };
+      const mockResult = {
+        id: 'acc-1',
+        name: 'Main Checking Edited',
+        balance: 5000,
+        user_id: 'user-1',
+      };
       mockAccountsRepository.update.mockResolvedValue(mockResult);
 
       const result = await service.update('acc-1', body, 'user-1');

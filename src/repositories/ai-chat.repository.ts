@@ -16,7 +16,7 @@ import {
 
 @Injectable()
 export class AiChatRepository {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(private readonly supabaseService: SupabaseService) {}
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -565,7 +565,8 @@ export class AiChatRepository {
           .select()
           .single();
         if (catRes.error) throw catRes.error;
-        categoryId = catRes.data.id;
+        const data = catRes.data as { id: string };
+        categoryId = data.id;
       }
     }
 
@@ -607,4 +608,3 @@ export class AiChatRepository {
     return txRes.data as Record<string, unknown>;
   }
 }
-

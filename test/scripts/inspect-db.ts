@@ -11,17 +11,23 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 async function inspect() {
   console.log('--- Fetching Accounts ---');
-  const { data: accounts, error: accError } = await supabase.from('accounts').select('*');
+  const { data: accounts, error: accError } = await supabase
+    .from('accounts')
+    .select('*');
   if (accError) console.error(accError);
   else console.log(accounts);
 
   console.log('\n--- Fetching Budgets ---');
-  const { data: budgets, error: budError } = await supabase.from('budgets').select('*');
+  const { data: budgets, error: budError } = await supabase
+    .from('budgets')
+    .select('*');
   if (budError) console.error(budError);
   else console.log(budgets);
 
   console.log('\n--- Fetching Recurring Transactions ---');
-  const { data: recurring, error: recError } = await supabase.from('recurring_transactions').select('*');
+  const { data: recurring, error: recError } = await supabase
+    .from('recurring_transactions')
+    .select('*');
   if (recError) console.error(recError);
   else console.log(recurring);
 }

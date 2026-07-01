@@ -1,73 +1,63 @@
-# AI Financial Copilot Architecture & Layered Pattern Guide
+# AI Architecture & File Registry Guide
 
-This document outlines the end-to-end layered architecture, database persistent layers, fallback systems, and emoji rules of the AI Financial Copilot across the `finance-app` (Frontend) and `finance-app-backend` (Backend) ecosystems.
-
----
-
-## 1. Architectural Overview & Layered Pattern
-
-The backend strictly follows a professional, scalable layered architecture:
-
-```
-Controller ──► Service ──► Repository ──► Database / Supabase Client
-```
-
-### Flow Roles:
-
-1. **Controllers (e.g. `AiChatController`, `AccountsController`)**:
-   - Handle pure HTTP concerns (route matching, authentication guards, parameters parsing).
-   - Never query the database directly.
-2. **Services (e.g. `AiChatService`, `AccountsService`)**:
-   - Orchestrate business logic, coordinate sequential actions, throw NestJS HTTP Exceptions, and route LLM requests.
-   - Do not contain raw database queries.
-3. **Repositories (e.g. `AiChatRepository`, `AccountsRepository`)**:
-   - Centralize all Supabase select, insert, update, and delete calls.
-   - Inject request-scoped `SupabaseService` to automatically enforce Row Level Security (RLS) on behalf of the authenticated user's JWT.
+This document defines the high-level system design, data persistence layers, model orchestration, and security policies of the AI Financial Copilot. It serves as the master blueprint for replicating this architecture in future AI-driven projects.
 
 ---
 
-## 2. File Registry Directory
+## 🏗️ 1. Architectural Design Pattern (The Middleman)
 
-The backend AI and database persistence logic is cleanly divided into these decoupled components:
+The backend implements a strict **Controller ──► Service ──► Repository** layered pattern. This ensures that the NestJS backend acts as the absolute middleman between the UI and the Database.
 
-| Component                      | Responsibility                                                                                                        | File Path                                        |
-| :----------------------------- | :-------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------- |
-| **Accounts Repository**        | Standard select, insert, update, and delete database actions on `accounts`.                                           | `src/repositories/accounts.repository.ts`        |
-| **Categories Repository**      | Standard select and insert database actions on `categories`.                                                          | `src/repositories/categories.repository.ts`      |
-| **Transactions Repository**    | Standard select, insert, update, and delete database actions on `transactions`, supporting limits and date-filtering. | `src/repositories/transactions.repository.ts`    |
-| **Budgets Repository**         | Standard select, insert, update, and delete database actions on `budgets`.                                            | `src/repositories/budgets.repository.ts`         |
-| **Expense Natures Repository** | Standard select and insert database actions on `expense_natures`.                                                     | `src/repositories/expense-natures.repository.ts` |
-| **AI Chat Repository**         | Consolidated data select and transaction write queries requested dynamically by the AI.                               | `src/repositories/ai-chat.repository.ts`         |
-| **AI Model Matrix**            | Centralizes active LLM IDs, provider parameters, and fallback configurations.                                         | `src/services/ai/models.ts`                      |
-| **AI Model Types**             | Common DTOs, parameters, interfaces, and parsers.                                                                     | `src/services/ai/types.ts`                       |
-| **AI Prompts**                 | Prompts compiler using the Strategic Emojis framework.                                                                | `src/services/ai/prompts.ts`                     |
-| **AI Chat Service**            | Main chat turn manager, routing prompts and executing database operations through repositories.                       | `src/services/ai-chat.service.ts`                |
-| **AI Service Router**          | Local-to-Cloud fallback engine routing completions.                                                                   | `src/services/ai.service.ts`                     |
+### The Role of Each Layer:
+
+1.  **Controller Layer** (`src/controllers/`):
+    *   **HTTP Gateway**: Manages API routes, parameters parsing, and authentication verification (via `AuthGuard`).
+    *   **Zero Logic**: Controllers never contain business rules or database queries. They only forward validated data to the service layer.
+2.  **Service Layer** (`src/services/`):
+    *   **Business Brain**: This is where logic resides. The AI Service Orchestrator lives here, managing the turn loops, prompt assembly, and decision-making.
+    *   **Safety Interceptor**: Services intercept unsafe AI mutation requests and convert them into human-readable drafts.
+3.  **Repository Layer** (`src/repositories/`):
+    *   **Pure Data Access**: The only place allowed to call the Supabase client.
+    *   **Automatic RLS**: By injecting the request-scoped `SupabaseService`, every repository query automatically inherits the authenticated user's JWT, enforcing Row Level Security (RLS) natively at the database level.
 
 ---
 
-## 3. The Natural Strategic Emoji & Conversation Rules
+## 📂 2. Core AI Component Registry
 
-To avoid rigid, robotic, and clinical responses, the AI Copilot follows the **Natural Strategic Emoji Framework**:
-
-1. **Integrated Natural Emojis**: Emojis should be used strategically (1-3 emojis per message maximum) to add warmth, support, and clarity.
-2. **No Forced Starters**: Response strings or individual insights are **not** rigidly forced to start with emojis, as that looks repetitive and synthetic. Emojis should be integrated naturally inside sentences where they flow best.
-3. **Conversational High-Warmth Tone**: The copilot talks like a warm, supportive, human-like elite financial coach.
+| Component | Responsibility | File Path |
+| :--- | :--- | :--- |
+| **AI Chat Controller** | Handles chat message submission and action confirmation. | `src/controllers/ai-chat.controller.ts` |
+| **AI Chat Service** | The agentic "ReAct" orchestrator managing turn loops and context. | `src/services/ai-chat.service.ts` |
+| **AI Routing Service** | Manages the dynamic "Quality-First" fallback chain and provider routing. | `src/services/ai.service.ts` |
+| **AI Chat Repository** | Handles dynamic context loading (fetching DB state) requested by the AI. | `src/repositories/ai-chat.repository.ts` |
+| **Model Registry** | Centralizes default model IDs and provider configurations. | `src/services/ai/models.ts` |
+| **Action Router** | Classifies AI actions as "fetch" or "mutation" to trigger appropriate logic. | `src/services/ai/action-router.service.ts` |
+| **Savings Repository** | Managed CRUD for savings goals, now integrated with the AI backend. | `src/repositories/savings.repository.ts` |
 
 ---
 
-## 4. Fallback Orchestration & Insights Engine
+## 🧠 3. Model Orchestration & Fallback logic
 
-Our platform enforces **reliability-first engineering** using dual-tier fallbacks:
+The platform prioritizes **Reasoning Quality** while maintaining **High Availability** via a 3-tier fallback chain.
 
-### 4.1 LLM Provider Fallbacks
+### 🔄 The Quality-First Fallback Order:
+When a request is set to `'local'` or `'default'`, the `AiService` executes the following sequence:
 
-- When a user submits a chat query, the backend `AiService` automatically manages the connection status. If a preferred cloud provider or local server times out or fails (e.g. local Ollama offline), it intercepts the exception and seamlessly reroutes the prompt to the cloud defaults:
-  - **OpenAI Preferred**: Defaults immediately to **`gpt-4.1-nano`** ($0.05/$0.40).
-  - **Gemini/Cloud Preferred**: Defaults immediately to **`gemini-2.5-flash-lite`** ($0.10/$0.40).
+1.  🚀 **OpenAI (Primary)**: The highest intelligence resource for complex reasoning (e.g. `gpt-4o`).
+2.  ☁️ **Google Gemini (First Fallback)**: The secondary cloud resource for high-speed, highly capable logic.
+3.  🏃‍♂️ **Local Ollama / LLaMA (Last Resource)**: The offline-ready backup running locally on the server.
 
-### 4.2 AI Insight Tips Rule-Based Fallback Engine
+### 🔌 Changing Default Models:
+*   **Via Environment**: Set `OPENAI_MODEL`, `GEMINI_MODEL`, or `OLLAMA_MODEL` in your backend `.env` file to override defaults instantly.
+*   **Via Code**: Modify the `AI_MODELS` registry in `src/services/ai/models.ts`.
 
-When fetching dashboard statistics and page-specific insight headers via the `dashboard/stats` endpoint, the system utilizes the fault-tolerant `AiService.getAiCompletion` with the `'local'` preferred provider routing. 
+---
 
-This means the engine tries the cost-free local Ollama server first (if available/configured), and seamlessly falls back to Gemini (`gemini-2.5-flash-lite`) and then OpenAI (`gpt-4.1-nano`) if local services are unreachable. If all AI providers are offline or timed out, the backend calculations seamlessly fallback to static rules (e.g. Empty Command Center, Paycheck Alert, Savings Rate Evaluator, etc.), ensuring constant liquidity and budgets tracking with high precision!
+## 🔒 4. The Request-Scoped Security Model
+
+Security is handled via **Token Propagation**.
+
+1.  The Mobile Frontend sends the user's JWT in the `Authorization: Bearer` header.
+2.  The NestJS `SupabaseService` (Request-scoped) parses this token and creates a unique Supabase client instance for that specific user.
+3.  When a Repository queries the database, Supabase sees the JWT and applies **Row Level Security (RLS)**.
+4.  **Result**: An AI agent can NEVER see or modify another user's data, because the database itself restricts the query based on the token provided by the backend middleman.

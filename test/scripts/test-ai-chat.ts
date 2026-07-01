@@ -10,7 +10,10 @@ export async function run() {
     saveMessage: async () => ({ id: 'msg-1' }),
   };
   const aiChatService = new AiChatService(aiService, mockAiChatRepo as any);
-  assert(aiChatService !== undefined, 'AiChatService is initialized successfully');
+  assert(
+    aiChatService !== undefined,
+    'AiChatService is initialized successfully',
+  );
 }
 
 if (require.main === module) {

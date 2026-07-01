@@ -41,8 +41,6 @@ export class AiToolRegistry {
     if (!action || typeof action.type !== 'string') {
       return false;
     }
-    return (
-      this.isFetchAction(action) || this.isMutationAction(action)
-    );
+    return this.isFetchAction(action) || this.isMutationAction(action);
   }
 }

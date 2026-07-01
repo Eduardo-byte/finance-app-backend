@@ -213,7 +213,7 @@ Upcoming recurring bills:
 ${formattedBills}
 `;
 
-        // Leverage the smart, fault-tolerant AiService (Ollama -> Gemini -> OpenAI)
+        // Leverage the smart, fault-tolerant AiService (OpenAI -> Gemini -> Ollama/LLaMA)
         const { responseText, providerUsed } =
           await this.aiService.getAiCompletion(
             systemPrompt,

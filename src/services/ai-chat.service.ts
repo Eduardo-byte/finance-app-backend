@@ -37,9 +37,7 @@ function formatSystemContext(fetchedState: FetchedState): SystemContext {
       : 0;
     context.formattedAccounts =
       fetchedState.accounts.data
-        ?.map(
-          (acc) => `- ${acc.name} (${acc.type}): ${acc.balance.toFixed(2)}`,
-        )
+        ?.map((acc) => `- ${acc.name} (${acc.type}): ${acc.balance.toFixed(2)}`)
         .join('\n') || 'No accounts linked';
   }
 
@@ -113,7 +111,7 @@ export class AiChatService {
     history: { role: string; content: string }[],
     provider = 'local',
     model?: string,
-  ) {
+  ): Promise<Record<string, unknown>> {
     const fetchedState: FetchedState = {
       accounts: { loaded: false, data: null },
       categories: { loaded: false, data: null },
@@ -128,7 +126,7 @@ export class AiChatService {
     const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
 
-    const MAX_TURNS = 3;
+    const MAX_TURNS = 5;
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       const systemContext = formatSystemContext(fetchedState);
       const systemPrompt = buildSystemPrompt(systemContext);
@@ -250,7 +248,7 @@ export class AiChatService {
       }
 
       if (returnedDraftResult) {
-        return returnedDraftResult;
+        return returnedDraftResult as Record<string, unknown>;
       }
 
       if (hasFetchActions) {
@@ -277,13 +275,20 @@ export class AiChatService {
     };
   }
 
-  async confirmAction(draft: any) {
+  async confirmAction(draft: any): Promise<Record<string, unknown>> {
     const user = await this.aiChatRepository.getUser();
-    return this.aiChatRepository.confirmTransactionDraft(draft, user);
+    return this.aiChatRepository.confirmTransactionDraft(
+      draft as { amount: number; type: string },
+      user,
+    );
   }
 
-  private mapActionToDraft(action: any, fetchedState: FetchedState) {
-    const { type, parameters = {} } = action;
+  private mapActionToDraft(
+    action: { type: string; parameters?: Record<string, unknown> },
+    fetchedState: FetchedState,
+  ): Record<string, any> | null {
+    const type = action.type;
+    const parameters = action.parameters || {};
 
     if (type === 'create_transaction') {
       const amountVal = getFloatParam(parameters, ['amount', 'value'], 0);

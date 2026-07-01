@@ -19,7 +19,9 @@ describe('Money Hub Services (Unit)', () => {
       delete: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
       order: jest.fn().mockReturnThis(),
-      single: jest.fn().mockReturnValue({ error: null, data: { id: '123', name: 'Mock' } }),
+      single: jest
+        .fn()
+        .mockReturnValue({ error: null, data: { id: '123', name: 'Mock' } }),
     }),
   };
 
@@ -35,20 +37,31 @@ describe('Money Hub Services (Unit)', () => {
     }).compile();
 
     categoriesService = module.get<CategoriesService>(CategoriesService);
-    categoriesRepository = module.get<CategoriesRepository>(CategoriesRepository);
+    categoriesRepository =
+      module.get<CategoriesRepository>(CategoriesRepository);
     transactionsService = module.get<TransactionsService>(TransactionsService);
-    transactionsRepository = module.get<TransactionsRepository>(TransactionsRepository);
+    transactionsRepository = module.get<TransactionsRepository>(
+      TransactionsRepository,
+    );
   });
   describe('Categories Service', () => {
     it('should call update and return the updated category', async () => {
-      const spy = jest.spyOn(categoriesRepository, 'update').mockResolvedValue({ id: 'cat-1', name: 'New Name' });
-      const result = await categoriesService.update('cat-1', { name: 'New Name' }, 'user-1');
+      const spy = jest
+        .spyOn(categoriesRepository, 'update')
+        .mockResolvedValue({ id: 'cat-1', name: 'New Name' });
+      const result = await categoriesService.update(
+        'cat-1',
+        { name: 'New Name' },
+        'user-1',
+      );
       expect(spy).toHaveBeenCalledWith('cat-1', { name: 'New Name' }, 'user-1');
       expect(result).toEqual({ id: 'cat-1', name: 'New Name' });
     });
 
     it('should call delete and return success', async () => {
-      const spy = jest.spyOn(categoriesRepository, 'delete').mockResolvedValue({ success: true });
+      const spy = jest
+        .spyOn(categoriesRepository, 'delete')
+        .mockResolvedValue({ success: true });
       const result = await categoriesService.delete('cat-1', 'user-1');
       expect(spy).toHaveBeenCalledWith('cat-1', 'user-1');
       expect(result).toEqual({ success: true });
@@ -57,22 +70,34 @@ describe('Money Hub Services (Unit)', () => {
 
   describe('Transactions Service (Recurring Bills)', () => {
     it('should call getRecurring and return a list of bills', async () => {
-      const spy = jest.spyOn(transactionsRepository, 'getRecurring').mockResolvedValue([{ id: 'bill-1', amount: 100 }]);
+      const spy = jest
+        .spyOn(transactionsRepository, 'getRecurring')
+        .mockResolvedValue([{ id: 'bill-1', amount: 100 }]);
       const result = await transactionsService.getRecurring('user-1');
       expect(spy).toHaveBeenCalledWith('user-1');
       expect(result).toEqual([{ id: 'bill-1', amount: 100 }]);
     });
 
     it('should call createRecurring and return the created bill', async () => {
-      const spy = jest.spyOn(transactionsRepository, 'createRecurring').mockResolvedValue({ id: 'bill-1', amount: 100 });
-      const result = await transactionsService.createRecurring({ amount: 100 }, 'user-1');
+      const spy = jest
+        .spyOn(transactionsRepository, 'createRecurring')
+        .mockResolvedValue({ id: 'bill-1', amount: 100 });
+      const result = await transactionsService.createRecurring(
+        { amount: 100 },
+        'user-1',
+      );
       expect(spy).toHaveBeenCalledWith({ amount: 100 }, 'user-1');
       expect(result).toEqual({ id: 'bill-1', amount: 100 });
     });
 
     it('should call deleteRecurring and return success', async () => {
-      const spy = jest.spyOn(transactionsRepository, 'deleteRecurring').mockResolvedValue({ success: true });
-      const result = await transactionsService.deleteRecurring('bill-1', 'user-1');
+      const spy = jest
+        .spyOn(transactionsRepository, 'deleteRecurring')
+        .mockResolvedValue({ success: true });
+      const result = await transactionsService.deleteRecurring(
+        'bill-1',
+        'user-1',
+      );
       expect(spy).toHaveBeenCalledWith('bill-1', 'user-1');
       expect(result).toEqual({ success: true });
     });

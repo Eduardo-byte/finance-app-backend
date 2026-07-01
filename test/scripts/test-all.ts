@@ -12,9 +12,15 @@ import { run as runAiChat } from './test-ai-chat';
 import { CYAN, RESET, GREEN, RED, getStats } from './utils';
 
 async function main() {
-  console.log(`\n${CYAN}====================================================${RESET}`);
-  console.log(`${CYAN}   🚀 STARTING STANDALONE BACKEND SERVICE TESTS      ${RESET}`);
-  console.log(`${CYAN}====================================================${RESET}\n`);
+  console.log(
+    `\n${CYAN}====================================================${RESET}`,
+  );
+  console.log(
+    `${CYAN}   🚀 STARTING STANDALONE BACKEND SERVICE TESTS      ${RESET}`,
+  );
+  console.log(
+    `${CYAN}====================================================${RESET}\n`,
+  );
 
   try {
     await runCategories();
@@ -44,13 +50,23 @@ async function main() {
   }
 
   const { passes, failures } = getStats();
-  
-  console.log(`\n${CYAN}====================================================${RESET}`);
-  console.log(`${CYAN}               SERVICE TESTS SUMMARY                 ${RESET}`);
-  console.log(`${CYAN}====================================================${RESET}`);
+
+  console.log(
+    `\n${CYAN}====================================================${RESET}`,
+  );
+  console.log(
+    `${CYAN}               SERVICE TESTS SUMMARY                 ${RESET}`,
+  );
+  console.log(
+    `${CYAN}====================================================${RESET}`,
+  );
   console.log(`  Total Passes  : ${GREEN}${passes}${RESET}`);
-  console.log(`  Total Failures: ${failures > 0 ? RED : GREEN}${failures}${RESET}`);
-  console.log(`${CYAN}====================================================${RESET}\n`);
+  console.log(
+    `  Total Failures: ${failures > 0 ? RED : GREEN}${failures}${RESET}`,
+  );
+  console.log(
+    `${CYAN}====================================================${RESET}\n`,
+  );
 
   if (failures > 0) {
     process.exit(1);
@@ -59,7 +75,7 @@ async function main() {
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
