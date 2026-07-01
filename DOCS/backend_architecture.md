@@ -30,14 +30,15 @@ Handles incoming requests and outgoing responses.
 *   **`analytics.controller.ts`**: Exposes spending stats and pie chart data.
 *   **`auth.controller.ts`**: Handles login/signup and profile retrieval.
 *   **`budgets.controller.ts`**: Manages category spending limits.
-*   **`dashboard.controller.ts`**: Aggregates data for the Home screen.
+*   **`dashboard.controller.ts`**: Aggregates data for the Home screen (exposes legacy `/dashboard/stats` and premium `/dashboard/summary` routes).
 *   **`transactions.controller.ts`**: Handles the main financial ledger.
 *   **`savings.controller.ts`**: Manages savings goals and pots.
 
 #### 📁 `src/services/` (The Business Brain)
 Where the actual logic and calculation rules live.
 *   **`ai-chat.service.ts`**: The most complex service. Manages the agentic **ReAct Loop** (Reasoning & Action) and **Draft Interception** logic.
-*   **`dashboard.service.ts`**: Computes the "Safe to Spend" formula.
+*   **`dashboard-summary.service.ts`**: Computes the real-time deterministic "Safe to Spend" formula (utilizing profile settings and account filters) and maps out payday countdown and progress bar metrics.
+*   **`dashboard.service.ts`**: Computes the legacy "Safe to Spend" formula and insights.
 *   **`analytics.service.ts`**: Aggregates totals by category and nature.
 *   **`ai/` (Subfolder)**: Contains the AI engine core (action router, prompts compiler, and providers for Gemini, OpenAI, and Ollama).
 
@@ -88,4 +89,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-07-01 (Protocol Alignment Refactor)*
+*Last Updated: 2026-07-01 (Milestone 6 Rebuild complete)*
