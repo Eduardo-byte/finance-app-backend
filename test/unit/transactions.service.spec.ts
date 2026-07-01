@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { TransactionsService } from '../services/transactions.service';
-import { TransactionsRepository } from '../repositories/transactions.repository';
+import { TransactionsService } from 'src/services/transactions.service';
+import { TransactionsRepository } from 'src/repositories/transactions.repository';
 
 describe('TransactionsService', () => {
   let service: TransactionsService;

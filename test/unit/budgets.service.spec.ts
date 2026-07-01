@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BudgetsService } from '../services/budgets.service';
-import { BudgetsRepository } from '../repositories/budgets.repository';
+import { BudgetsService } from 'src/services/budgets.service';
+import { BudgetsRepository } from 'src/repositories/budgets.repository';
 
 describe('BudgetsService', () => {
   let service: BudgetsService;

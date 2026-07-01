@@ -66,22 +66,22 @@
       "json",
       "ts"
     ],
-    "rootDir": "src",
-    "testRegex": ".*\\.spec\\.ts$",
+    "rootDir": ".",
+    "testRegex": "test/unit/.*\\.spec\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "src/**/*.(t|j)s"
     ],
-    "coverageDirectory": "../coverage",
+    "coverageDirectory": "./coverage",
     "testEnvironment": "node",
     "modulePaths": [
-      "<rootDir>"
+      "<rootDir>/src"
     ],
     "moduleNameMapper": {
-      "^src/(.*)$": "<rootDir>/$1",
-      "^uuid$": "<rootDir>/../test/mock-uuid.js"
+      "^src/(.*)$": "<rootDir>/src/$1",
+      "^uuid$": "<rootDir>/test/mock-uuid.js"
     }
   }
 }

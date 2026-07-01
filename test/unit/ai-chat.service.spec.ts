@@ -1,9 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AiChatService } from '../services/ai-chat.service';
-import { AiService } from '../services/ai.service';
-import { AiChatRepository } from '../repositories/ai-chat.repository';
-import { AiToolRegistry } from '../services/ai/tool-registry.service';
-import { AiActionRouter } from '../services/ai/action-router.service';
+import { AiChatService } from 'src/services/ai-chat.service';
+import { AiService } from 'src/services/ai.service';
+import { AiChatRepository } from 'src/repositories/ai-chat.repository';
+import { AiToolRegistry } from 'src/services/ai/tool-registry.service';
+import { AiActionRouter } from 'src/services/ai/action-router.service';
 
 describe('AiChatService', () => {
   let service: AiChatService;
