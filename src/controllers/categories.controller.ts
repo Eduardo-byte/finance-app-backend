@@ -45,7 +45,8 @@ export class CategoriesController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.categoriesService.update(id, body, req.user.id);
+    const categoryId = id || (body?.id as string);
+    return this.categoriesService.update(categoryId, body, req.user.id);
   }
 
   @Delete()
