@@ -1,3 +1,3 @@
 module.exports = {
-  v4: () => 'mock-uuid-v4-id'
+  v4: () => 'mock-uuid-v4-id',
 };

@@ -14,17 +14,24 @@ export async function run() {
         limit: () => queryBuilder,
       };
       // Allow it to be awaited as a Promise
-      queryBuilder.then = (onfulfilled: any) => onfulfilled({ data: [], error: null });
+      queryBuilder.then = (onfulfilled: any) =>
+        onfulfilled({ data: [], error: null });
       return queryBuilder;
-    }
+    },
   };
   const mockAiService = {
-    generateDashboardInsights: async () => '["Mock Insight 1"]'
+    generateDashboardInsights: async () => '["Mock Insight 1"]',
   };
-  const dashboardService = new DashboardService(mockSupabaseServiceForDashboard as any, mockAiService as any);
+  const dashboardService = new DashboardService(
+    mockSupabaseServiceForDashboard as any,
+    mockAiService as any,
+  );
 
   const stats = await dashboardService.getDashboardStats(true); // skipAi = true
-  assert(stats.totalBalance === 0, 'DashboardService fetches aggregated dashboard status data');
+  assert(
+    stats.totalBalance === 0,
+    'DashboardService fetches aggregated dashboard status data',
+  );
 }
 
 if (require.main === module) {

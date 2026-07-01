@@ -11,12 +11,6 @@ import { AiActionRouter } from 'src/services/ai/action-router.service';
 @Module({
   imports: [SupabaseModule, AuthModule, AiModule],
   controllers: [AiChatController],
-  providers: [
-    AiChatService,
-    AiChatRepository,
-    AiToolRegistry,
-    AiActionRouter,
-  ],
+  providers: [AiChatService, AiChatRepository, AiToolRegistry, AiActionRouter],
 })
 export class AiChatModule {}
-

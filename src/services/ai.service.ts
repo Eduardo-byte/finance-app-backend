@@ -49,7 +49,7 @@ export class AiService {
 
   /**
    * Core Orchestration: Routes straight to chosen provider if a specific model or provider
-   * is targeted, or falls back to Ollama -> Gemini -> OpenAI if 'local' is preferred.
+   * is targeted, or falls back to OpenAI -> Gemini -> Ollama/LLaMA if 'local' is preferred.
    */
   async getAiCompletion(
     systemPrompt: string,
@@ -91,19 +91,19 @@ export class AiService {
       return { responseText: response, providerUsed: 'ollama' };
     }
 
-    // 2. Fallback Chain: 'local' (Ollama -> Gemini -> OpenAI)
+    // 2. Fallback Chain: OpenAI -> Gemini -> Ollama/LLaMA
     if (preferredProvider === 'local') {
-      // 2a. Try Local Ollama
+      // 2a. Try OpenAI
       try {
-        const response = await this.ollamaProvider.getCompletion(
+        const response = await this.openaiProvider.getCompletion(
           systemPrompt,
           userPrompt,
           model,
         );
-        return { responseText: response, providerUsed: 'local' };
+        return { responseText: response, providerUsed: 'openai' };
       } catch (err) {
         console.warn(
-          'Ollama completion failed or offline. Checking cloud fallbacks...',
+          'OpenAI completion failed. Checking Google Gemini...',
           err instanceof Error ? err.message : err,
         );
       }
@@ -118,22 +118,22 @@ export class AiService {
         return { responseText: response, providerUsed: 'gemini' };
       } catch (err) {
         console.warn(
-          'Gemini completion failed. Checking OpenAI...',
+          'Gemini completion failed. Checking Local Ollama...',
           err instanceof Error ? err.message : err,
         );
       }
 
-      // 2c. Try OpenAI
+      // 2c. Try Local Ollama/LLaMA
       try {
-        const response = await this.openaiProvider.getCompletion(
+        const response = await this.ollamaProvider.getCompletion(
           systemPrompt,
           userPrompt,
           model,
         );
-        return { responseText: response, providerUsed: 'openai' };
+        return { responseText: response, providerUsed: 'ollama' };
       } catch (err) {
         console.error(
-          'OpenAI completion failed inside fallback chain:',
+          'Ollama completion failed inside fallback chain:',
           err instanceof Error ? err.message : err,
         );
       }
@@ -191,20 +191,20 @@ export class AiService {
       return { responseText: response, providerUsed: 'ollama' };
     }
 
-    // 2. Fallback Chain: 'local' (Ollama -> Gemini -> OpenAI)
+    // 2. Fallback Chain: OpenAI -> Gemini -> Ollama/LLaMA
     if (preferredProvider === 'local') {
-      // 2a. Try Local Ollama
+      // 2a. Try OpenAI
       try {
-        const response = await this.ollamaProvider.getChatCompletion(
+        const response = await this.openaiProvider.getChatCompletion(
           systemPrompt,
           history,
           message,
           model,
         );
-        return { responseText: response, providerUsed: 'ollama' };
+        return { responseText: response, providerUsed: 'openai' };
       } catch (err) {
         console.warn(
-          'Ollama chat failed or offline. Checking cloud fallbacks...',
+          'OpenAI chat failed. Checking Google Gemini...',
           err instanceof Error ? err.message : err,
         );
       }
@@ -220,23 +220,23 @@ export class AiService {
         return { responseText: response, providerUsed: 'gemini' };
       } catch (err) {
         console.warn(
-          'Gemini chat failed. Checking OpenAI...',
+          'Gemini chat failed. Checking Local Ollama...',
           err instanceof Error ? err.message : err,
         );
       }
 
-      // 2c. Try OpenAI
+      // 2c. Try Local Ollama/LLaMA
       try {
-        const response = await this.openaiProvider.getChatCompletion(
+        const response = await this.ollamaProvider.getChatCompletion(
           systemPrompt,
           history,
           message,
           model,
         );
-        return { responseText: response, providerUsed: 'openai' };
+        return { responseText: response, providerUsed: 'ollama' };
       } catch (err) {
         console.error(
-          'OpenAI chat failed inside fallback chain:',
+          'Ollama chat failed inside fallback chain:',
           err instanceof Error ? err.message : err,
         );
       }

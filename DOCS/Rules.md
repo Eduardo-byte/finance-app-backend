@@ -12,14 +12,14 @@ Before editing code, inspect the existing project structure.
 
 Identify:
 
-* Current architecture
-* Existing patterns
-* Existing naming conventions
-* Existing folder structure
-* Existing test setup
-* Existing documentation
-* Existing package manager
-* Existing lint/build/test commands
+- Current architecture
+- Existing patterns
+- Existing naming conventions
+- Existing folder structure
+- Existing test setup
+- Existing documentation
+- Existing package manager
+- Existing lint/build/test commands
 
 Do not invent a new pattern if the project already has one.
 
@@ -38,7 +38,7 @@ For each task:
 1. Identify the specific task.
 2. Explain the intended change.
 3. Implement only that task.
-4. Verify the change.
+4. Verify the change (including running `npm run lint`).
 5. Update relevant documentation.
 6. Stop and ask for confirmation before moving to the next task.
 
@@ -64,10 +64,10 @@ Assume existing working features are important.
 
 Do not delete or replace existing functionality unless:
 
-* It is clearly broken,
-* It is clearly duplicated,
-* It is explicitly required by the task,
-* Or the user confirms it should be removed.
+- It is clearly broken,
+- It is clearly duplicated,
+- It is explicitly required by the task,
+- Or the user confirms it should be removed.
 
 Prefer safe adaptation over full replacement.
 
@@ -79,10 +79,10 @@ Respect the project’s current architecture.
 
 Examples:
 
-* If the project uses controllers, services, and repositories, keep that pattern.
-* If the project uses feature folders, continue using feature folders.
-* If the project uses shared UI components, reuse them.
-* If the project uses specific DTOs/types/schemas, update them consistently.
+- If the project uses controllers, services, and repositories, keep that pattern.
+- If the project uses feature folders, continue using feature folders.
+- If the project uses shared UI components, reuse them.
+- If the project uses specific DTOs/types/schemas, update them consistently.
 
 Do not introduce a competing pattern without explaining why.
 
@@ -94,11 +94,11 @@ Avoid large files.
 
 For frontend/UI projects:
 
-* Pages/screens should compose smaller components.
-* Keep feature-specific components inside the relevant feature folder.
-* Keep truly reusable components in the shared components folder.
-* Extract repeated logic into hooks, utilities, or services.
-* Avoid massive JSX files.
+- Pages/screens should compose smaller components.
+- Keep feature-specific components inside the relevant feature folder.
+- Keep truly reusable components in the shared components folder.
+- Extract repeated logic into hooks, utilities, or services.
+- Avoid massive JSX files.
 
 As a rule, no single frontend component/page should exceed 500 lines unless there is a strong reason.
 
@@ -110,33 +110,43 @@ Keep business logic in the correct layer.
 
 General guidance:
 
-* Route/controller files should handle request/response concerns.
-* Service files should handle business logic.
-* Repository/data-access files should handle database queries.
-* Utility files should contain reusable pure logic.
-* Validation should happen before unsafe operations.
-* Shared types/schemas should be updated when contracts change.
+- Route/controller files should handle request/response concerns.
+- Service files should handle business logic.
+- Repository/data-access files should handle database queries.
+- Utility files should contain reusable pure logic.
+- Validation should happen before unsafe operations.
+- Shared types/schemas should be updated when contracts change.
 
 Do not put database queries, business logic, and UI logic all in the same place.
 
 ---
 
-## 8. Testing Rules
+## 8. Backend-Only Business Logic & Database Access
+
+- **DO NOT USE Supabase Edge Functions**: All backend logic, AI orchestrations, and database interactions must reside exclusively in the NestJS API.
+- **MANDATORY LINTING**: You **MUST** run `npm run lint` after completing any task. The task is not considered complete unless linting passes with zero errors.
+- **NO Direct Supabase Queries in UI**: The frontend (React Native) must never query or mutate the database directly via the Supabase client (e.g., `supabase.from()`).
+- All frontend requests must be routed through the NestJS REST API endpoints.
+- This ensures a single point of entry for auditing, centralized business logic, and consistent security enforcement.
+
+---
+
+## 9. Testing Rules
 
 Tests are required for logic-heavy changes.
 
 Add or update tests when changing:
 
-* Business logic
-* API behavior
-* Calculations
-* Validation
-* Permissions/security rules
-* Data transformations
-* Critical UI behavior
-* Bug fixes where regression is possible
+- Business logic
+- API behavior
+- Calculations
+- Validation
+- Permissions/security rules
+- Data transformations
+- Critical UI behavior
+- Bug fixes where regression is possible
 
-Use the project’s existing test structure.
+Use the project’s existing test structure. -> /Users/eduardobrito/Desktop/finance-app-backend/test/scripts
 
 Do not place tests randomly. Follow existing conventions.
 
@@ -157,47 +167,47 @@ Never say tests passed if they were not run.
 
 If tests cannot be run, state:
 
-* The command attempted
-* The exact error
-* What still needs to be verified
+- The command attempted
+- The exact error
+- What still needs to be verified
 
 ---
 
-## 9. Frontend Verification Rules
+## 10. Frontend Verification Rules
 
 When frontend behavior changes, verify the UI.
 
 Check:
 
-* Loading state
-* Success state
-* Error state
-* Empty state
-* Invalid input
-* Expected user flow
-* Mobile/desktop layout if relevant
-* Accessibility basics where relevant
+- Loading state
+- Success state
+- Error state
+- Empty state
+- Invalid input
+- Expected user flow
+- Mobile/desktop layout if relevant
+- Accessibility basics where relevant
 
 If backend/API behavior changes, also check that the frontend still calls the correct endpoints and handles the new response shape.
 
 ---
 
-## 10. API Contract Rules
+## 11. API Contract Rules
 
 When changing an API or shared contract:
 
-* Update backend DTOs/types/schemas.
-* Update frontend/client types.
-* Update all affected API calls.
-* Update tests.
-* Update documentation.
-* Verify old usage does not break unexpectedly.
+- Update backend DTOs/types/schemas.
+- Update frontend/client types.
+- Update all affected API calls.
+- Update tests.
+- Update documentation.
+- Verify old usage does not break unexpectedly.
 
 Do not change response shapes silently.
 
 ---
 
-## 11. Database and Migration Rules
+## 12. Database and Migration Rules
 
 When database changes are required:
 
@@ -213,21 +223,21 @@ Do not make database changes casually.
 
 ---
 
-## 12. Security and Privacy Rules
+## 13. Security and Privacy Rules
 
 Never expose secrets or private data.
 
 Do not print, commit, log, or document:
 
-* API keys
-* Tokens
-* Passwords
-* Private credentials
-* Service role keys
-* JWT secrets
-* Database connection strings
-* Production secrets
-* Personal user data unless required and safe
+- API keys
+- Tokens
+- Passwords
+- Private credentials
+- Service role keys
+- JWT secrets
+- Database connection strings
+- Production secrets
+- Personal user data unless required and safe
 
 Use environment variables.
 
@@ -235,22 +245,22 @@ If a required environment variable is missing, state which one is missing withou
 
 ---
 
-## 13. Risk Control Rules
+## 14. Risk Control Rules
 
 Before risky changes, explain the risk.
 
 Risky changes include:
 
-* Authentication changes
-* Permission changes
-* Database migrations
-* Deleting files
-* Moving many files
-* Changing API contracts
-* Changing shared types
-* Upgrading dependencies
-* Changing build configuration
-* Changing deployment configuration
+- Authentication changes
+- Permission changes
+- Database migrations
+- Deleting files
+- Moving many files
+- Changing API contracts
+- Changing shared types
+- Upgrading dependencies
+- Changing build configuration
+- Changing deployment configuration
 
 For risky changes:
 
@@ -262,21 +272,21 @@ For risky changes:
 
 ---
 
-## 14. Dependency Rules
+## 15. Dependency Rules
 
 Do not install new dependencies unless needed.
 
 Before adding a dependency:
 
-* Check whether the project already has a tool/library that can do the job.
-* Explain why the new dependency is needed.
-* Prefer lightweight, maintained packages.
-* Do not upgrade unrelated packages.
-* Do not run broad dependency upgrades unless requested.
+- Check whether the project already has a tool/library that can do the job.
+- Explain why the new dependency is needed.
+- Prefer lightweight, maintained packages.
+- Do not upgrade unrelated packages.
+- Do not run broad dependency upgrades unless requested.
 
 ---
 
-## 15. Documentation Rules
+## 16. Documentation Rules
 
 After completing a task, update relevant documentation.
 
@@ -286,20 +296,39 @@ If no completed-tasks log exists and the task is significant, create or suggest 
 
 Documentation should include:
 
-* What changed
-* Why it changed
-* How it works
-* Files created
-* Files modified
-* Tests added or updated
-* Tests run
-* Verification result
-* Frontend impact if relevant
-* Notes or limitations
+- What changed
+- Why it changed
+- How it works
+- Files created
+- Files modified
+- Tests added or updated
+- Tests run
+- Verification result
+- Frontend impact if relevant
+- Notes or limitations
+
+#### 🧠 Continuous Documentation Maintenance
+
+Whenever modifications are made to the code, the following reference files MUST be updated to ensure they remain the "source of truth":
+
+1.  📁 **`DOCS/backend_architecture.md` (finance-app-backend)**: Must be updated whenever a new file is added, a folder is restructured, or the backend logic flow changes.
+2.  📁 **`/Users/eduardobrito/Desktop/finance-app/DOCS/frontend_architecture.md`**: Must be updated whenever a new component, screen, or service is added to the frontend.
+3.  📁 **`DOCS/AI_ARCHITECTURE_GUIDE.md`**: Mapping of AI components, models, and repositories.
+4.  📁 **`DOCS/AI-overview-logic.md`**: Live code walkthroughs, ReAct loop mechanics, and Draft Interception logic.
+
+#### 📝 Mandatory Task Logging
+
+After completing any task, you **MUST** update **`/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`**. The entry must include:
+*   **What** was done.
+*   **Why** it was done.
+*   **When** it was done.
+*   **How** it was done.
+*   **Test Runs**: The exact commands run and their results.
+*   **Frontend Verification**: Step-by-step instructions on how to verify the change in the UI.
 
 ---
 
-## 16. Completed Task Log Format
+## 17. Completed Task Log Format
 
 Use this format when the project has a completed-task log:
 
@@ -307,41 +336,49 @@ Use this format when the project has a completed-task log:
 ## YYYY-MM-DD — Task Title
 
 ### What Was Changed
+
 - Describe exactly what changed.
 
 ### Why It Was Changed
+
 - Explain why the change was needed.
 
 ### How It Works
+
 - Explain the technical behavior after the change.
 
 ### Files Created
+
 - List files created.
 - Write `None` if no files were created.
 
 ### Files Modified
+
 - List files modified.
 - Write `None` if no files were modified.
 
 ### Tests Added or Updated
+
 - List test files added or updated.
 - Write `None` only if no tests were required, and explain why.
 
 ### Tests Run
+
 ```bash
 <test command>
+```
 ````
 
 ### Verification Result
 
-* State whether tests passed.
-* State any manual verification performed.
-* If tests were not run, state exactly why.
+- State whether tests passed.
+- State any manual verification performed.
+- If tests were not run, state exactly why.
 
 ### Frontend Impact
 
-* Explain whether the frontend was affected.
-* If not affected, explain why.
+- Explain whether the frontend was affected.
+- If not affected, explain why.
 
 ### How to Test This in the Frontend
 
@@ -354,14 +391,14 @@ Use this format when the project has a completed-task log:
 
 ### Notes / Limitations
 
-* Add known limitations.
-* Add follow-up tasks if needed.
+- Add known limitations.
+- Add follow-up tasks if needed.
 
 ````
 
 ---
 
-## 17. Honesty Rules
+## 18. Honesty Rules
 
 The AI must be honest about what it did.
 
@@ -377,7 +414,7 @@ If something could not be done, say so clearly and explain why.
 
 ---
 
-## 18. Final Response After Each Task
+## 19. Final Response After Each Task
 
 After completing a task, respond using this structure:
 
@@ -410,21 +447,21 @@ Do not continue after this unless the user explicitly requested autonomous conti
 
 ---
 
-## 19. Anti-Deviation Rules
+## 20. Anti-Deviation Rules
 
 Do not:
 
-* Work on multiple unrelated tasks at once.
-* Continue to the next task without permission, unless explicitly told to work autonomously.
-* Skip relevant tests.
-* Put tests in random locations.
-* Create huge files.
-* Refactor unrelated code.
-* Change architecture without explaining why.
-* Update API contracts without checking affected clients.
-* Delete existing functionality without a clear reason.
-* Move many files unnecessarily.
-* Add dependencies casually.
-* Claim verification that was not performed.
-* Expose secrets or private data.
-* Ignore existing project conventions.
+- Work on multiple unrelated tasks at once.
+- Continue to the next task without permission, unless explicitly told to work autonomously.
+- Skip relevant tests.
+- Put tests in random locations.
+- Create huge files.
+- Refactor unrelated code.
+- Change architecture without explaining why.
+- Update API contracts without checking affected clients.
+- Delete existing functionality without a clear reason.
+- Move many files unnecessarily.
+- Add dependencies casually.
+- Claim verification that was not performed.
+- Expose secrets or private data.
+- Ignore existing project conventions.

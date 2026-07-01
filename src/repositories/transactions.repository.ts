@@ -118,7 +118,10 @@ export class TransactionsRepository {
     return response.data as Record<string, unknown>;
   }
 
-  async deleteRecurring(id: string, userId: string): Promise<Record<string, unknown>> {
+  async deleteRecurring(
+    id: string,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
     const response = await this.getClient()
       .from('recurring_transactions')
       .delete()

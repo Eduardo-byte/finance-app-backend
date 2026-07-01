@@ -44,7 +44,10 @@ export class TransactionsService {
     return this.transactionsRepository.createRecurring(body, userId);
   }
 
-  async deleteRecurring(id: string, userId: string): Promise<Record<string, unknown>> {
+  async deleteRecurring(
+    id: string,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
     return this.transactionsRepository.deleteRecurring(id, userId);
   }
 }
