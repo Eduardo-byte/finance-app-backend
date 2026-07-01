@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AccountsService } from '../services/accounts.service';
-import { AccountsRepository } from '../repositories/accounts.repository';
+import { AccountsService } from 'src/services/accounts.service';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
 
 describe('AccountsService', () => {
   let service: AccountsService;

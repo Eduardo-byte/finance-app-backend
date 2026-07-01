@@ -59,8 +59,8 @@ Organizes the app into clean, self-contained units. Each module (e.g., `accounts
 *   **Models**: Define the shape of data (DTOs) entering and leaving the API.
 *   **Mappers**: Convert raw database rows into clean, typed models for the frontend.
 
-#### 📁 `src/tests/` (The Quality Assurance)
-Contains unit tests for the core services, ensuring that calculations and AI turn-loops never break during updates.
+#### 📁 `test/unit/` (The Quality Assurance)
+Contains unit tests for the core services, ensuring that calculations and AI turn-loops never break during updates. Following the **Global Development Protocol**, test files are strictly kept outside of the `src/` directory.
 
 ---
 
@@ -88,4 +88,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-07-01*
+*Last Updated: 2026-07-01 (Protocol Alignment Refactor)*
