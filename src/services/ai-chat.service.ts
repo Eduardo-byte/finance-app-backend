@@ -143,6 +143,10 @@ export class AiChatService {
       const agentData = this.cleanAndParseJson(
         responseText,
       ) as unknown as AgentData;
+      console.log(
+        `[Turn ${turn}] Parsed AgentData:`,
+        JSON.stringify(agentData, null, 2),
+      );
 
       const actions =
         agentData.actions || (agentData.action ? [agentData.action] : []);
@@ -237,7 +241,11 @@ export class AiChatService {
           const draft = this.mapActionToDraft(action, fetchedState);
           if (draft) {
             returnedDraftResult = {
-              reply: responseText || agentData.reply,
+              reply:
+                typeof agentData.reply === 'string' &&
+                agentData.reply.length > 0
+                  ? agentData.reply
+                  : responseText,
               actionExecuted: null,
               actionsExecuted: [],
               draft,
@@ -292,11 +300,16 @@ export class AiChatService {
 
     if (type === 'create_transaction') {
       const amountVal = getFloatParam(parameters, ['amount', 'value'], 0);
-      const txType = getStringParam(
-        parameters,
-        ['type', 'transaction_type'],
-        'expense',
-      ) as 'income' | 'expense';
+      const txType = getStringParam(parameters, [
+        'type',
+        'transaction_type',
+      ]) as
+        | 'income'
+        | 'expense'
+        | 'transfer'
+        | 'saving'
+        | 'debt_payment'
+        | 'refund';
       const categoryName = getStringParam(parameters, [
         'category_name',
         'category',
@@ -323,14 +336,35 @@ export class AiChatService {
         }
       }
 
-      // Resolve Account ID (defaults to first account)
+      // Resolve Account ID
       let accountId: string | undefined;
+      const accountNameParam = getStringParam(parameters, [
+        'account_name',
+        'account',
+      ]);
+
       if (
+        accountNameParam &&
         fetchedState.accounts.loaded &&
-        fetchedState.accounts.data &&
-        fetchedState.accounts.data.length > 0
+        fetchedState.accounts.data
       ) {
-        accountId = fetchedState.accounts.data[0].id;
+        const matched = fetchedState.accounts.data.find((a) =>
+          a.name.toLowerCase().includes(accountNameParam.toLowerCase()),
+        );
+        if (matched) {
+          accountId = matched.id;
+        }
+      }
+
+      // Fallback: If only one account exists, use it. If multiple, don't guess (the prompt rule will handle this)
+      if (
+        !accountId &&
+        fetchedState.accounts.loaded &&
+        fetchedState.accounts.data
+      ) {
+        if (fetchedState.accounts.data.length === 1) {
+          accountId = fetchedState.accounts.data[0].id;
+        }
       }
 
       const scopeParam = getStringParam(parameters, [
@@ -344,12 +378,34 @@ export class AiChatService {
           ? scopeParam
           : 'household'; // default scope as per PRD/rules
 
+      // Resolve Saving Goal ID if type is saving
+      let savingGoalId: string | undefined;
+      const savingGoalNameParam = getStringParam(parameters, [
+        'saving_goal_name',
+        'saving_goal',
+        'goal',
+      ]);
+      if (
+        txType === 'saving' &&
+        savingGoalNameParam &&
+        fetchedState.savingGoals.loaded &&
+        fetchedState.savingGoals.data
+      ) {
+        const matched = fetchedState.savingGoals.data.find((s) =>
+          s.name.toLowerCase().includes(savingGoalNameParam.toLowerCase()),
+        );
+        if (matched) {
+          savingGoalId = matched.id;
+        }
+      }
+
       return {
         amount: amountVal,
         description,
         categoryName: categoryName || 'Uncategorized',
         categoryId,
         accountId,
+        savingGoalId,
         type: txType,
         scope,
         confidence: 0.95,
