@@ -4,6 +4,7 @@ import { AiService } from 'src/services/ai.service';
 import { AiChatRepository } from 'src/repositories/ai-chat.repository';
 import { AiToolRegistry } from 'src/services/ai/tool-registry.service';
 import { AiActionRouter } from 'src/services/ai/action-router.service';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
 
 describe('AiChatService', () => {
   let service: AiChatService;
@@ -24,6 +25,8 @@ describe('AiChatService', () => {
     fetchRecurringBills: jest.fn(),
   };
 
+  const mockAccountsRepository = {};
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -37,6 +40,10 @@ describe('AiChatService', () => {
         {
           provide: AiChatRepository,
           useValue: mockAiChatRepository,
+        },
+        {
+          provide: AccountsRepository,
+          useValue: mockAccountsRepository,
         },
       ],
     }).compile();
@@ -114,6 +121,9 @@ describe('AiChatService', () => {
         scope: 'shared',
         confidence: 0.95,
         needsConfirmation: true,
+        payerId: '',
+        allocatedUserId: '',
+        allocationMode: '',
       });
     });
 
@@ -146,6 +156,39 @@ describe('AiChatService', () => {
         accountId: undefined,
         type: 'income',
         scope: 'household',
+        confidence: 0.95,
+        needsConfirmation: true,
+        payerId: '',
+        allocatedUserId: '',
+        allocationMode: '',
+      });
+    });
+
+    it('should map create_account action to a draft', () => {
+      const action = {
+        type: 'create_account',
+        parameters: {
+          name: 'HSBC',
+          type: 'bank',
+          balance: 100,
+        },
+      };
+
+      const fetchedState = {
+        accounts: { loaded: false, data: null },
+        categories: { loaded: false, data: null },
+        recentTransactions: { loaded: false, data: null },
+        budgets: { loaded: false, data: null },
+        recurringBills: { loaded: false, data: null },
+        savingGoals: { loaded: false, data: null },
+      };
+
+      const result = (service as any).mapActionToDraft(action, fetchedState);
+      expect(result).toEqual({
+        type: 'create_account',
+        name: 'HSBC',
+        account_type: 'bank',
+        balance: 100,
         confidence: 0.95,
         needsConfirmation: true,
       });

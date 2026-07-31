@@ -16,7 +16,7 @@ import {
 
 @Injectable()
 export class AiChatRepository {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(private readonly supabaseService: SupabaseService) { }
 
   private getClient() {
     return this.supabaseService.getClient();
@@ -309,6 +309,9 @@ export class AiChatRepository {
           type: txType,
           date: date,
           note: note,
+          created_by_id: user.id,
+          paid_by_id:
+            getStringParam(parameters, ['payer_id', 'payerId']) || user.id,
         })
         .select()
         .single();
@@ -620,6 +623,7 @@ export class AiChatRepository {
       description?: string;
       scope?: string;
       date?: string;
+      payerId?: string;
     },
     user: User,
   ): Promise<Record<string, unknown>> {
@@ -681,11 +685,41 @@ export class AiChatRepository {
         note: draft.description || 'Confirmed via AI Assistant',
         scope,
         is_hidden: isHidden,
+        created_by_id: user.id,
+        paid_by_id: draft.payerId || user.id,
       })
       .select()
       .single();
 
     if (txRes.error) throw txRes.error;
     return txRes.data as Record<string, unknown>;
+  }
+
+  async confirmAccountDraft(
+    draft: {
+      name: string;
+      account_type?: string;
+      balance?: number;
+    },
+    user: User,
+  ): Promise<Record<string, unknown>> {
+    const supabase = this.getClient();
+    const name = draft.name.trim();
+    const accType = draft.account_type || 'bank';
+    const balance = draft.balance || 0;
+
+    const accRes = await supabase
+      .from('accounts')
+      .insert({
+        name,
+        type: accType,
+        balance,
+        user_id: user.id,
+      })
+      .select()
+      .single();
+
+    if (accRes.error) throw accRes.error;
+    return accRes.data as Record<string, unknown>;
   }
 }

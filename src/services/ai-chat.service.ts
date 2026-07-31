@@ -9,12 +9,14 @@ import {
   RecurringBill,
   SavingGoal,
   AgentData,
+  AgentAction,
   getStringParam,
   getFloatParam,
 } from './ai/types';
 import { buildSystemPrompt, SystemContext } from './ai/prompts';
 import { AiToolRegistry } from './ai/tool-registry.service';
 import { AiActionRouter } from './ai/action-router.service';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
 
 interface FetchedState {
   accounts: { loaded: boolean; data: Account[] | null };
@@ -41,9 +43,9 @@ function formatSystemContext(
   if (fetchedState.accounts.loaded) {
     context.totalBalance = fetchedState.accounts.data
       ? fetchedState.accounts.data.reduce(
-          (acc, curr) => acc + (curr.balance || 0),
-          0,
-        )
+        (acc, curr) => acc + (curr.balance || 0),
+        0,
+      )
       : 0;
     context.formattedAccounts =
       fetchedState.accounts.data
@@ -110,6 +112,7 @@ export class AiChatService {
   constructor(
     private readonly aiService: AiService,
     private readonly aiChatRepository: AiChatRepository,
+    private readonly accountsRepository: AccountsRepository,
     private readonly aiToolRegistry: AiToolRegistry,
     private readonly aiActionRouter: AiActionRouter,
   ) {
@@ -135,6 +138,7 @@ export class AiChatService {
     const lastActionResult: Record<string, unknown> | null = null;
     const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
+    let lastAgentData: AgentData | null = null;
 
     // Proactively preload accounts, categories, and household members to eliminate hallucinations
     let householdMembers: { id: string; display_name: string }[] = [];
@@ -175,13 +179,31 @@ export class AiChatService {
       const agentData = this.cleanAndParseJson(
         responseText,
       ) as unknown as AgentData;
+      lastAgentData = agentData;
       console.log(
         `[Turn ${turn}] Parsed AgentData:`,
         JSON.stringify(agentData, null, 2),
       );
 
-      const actions =
-        agentData.actions || (agentData.action ? [agentData.action] : []);
+      let actions: AgentAction[] = [];
+      const unknownData = agentData as unknown;
+      if (
+        unknownData &&
+        typeof unknownData === 'object' &&
+        'type' in unknownData &&
+        'parameters' in unknownData
+      ) {
+        const singleAction = unknownData as unknown as AgentAction;
+        actions = [
+          {
+            type: singleAction.type,
+            parameters: singleAction.parameters,
+          },
+        ];
+      } else {
+        actions =
+          agentData.actions || (agentData.action ? [agentData.action] : []);
+      }
 
       if (actions.length === 0) {
         reply = agentData.reply;
@@ -275,14 +297,31 @@ export class AiChatService {
             returnedDraftResult = {
               reply:
                 typeof agentData.reply === 'string' &&
-                agentData.reply.length > 0
+                  agentData.reply.length > 0
                   ? agentData.reply
                   : responseText,
               actionExecuted: null,
               actionsExecuted: [],
               draft,
+              choices: agentData.choices || null,
             };
             break;
+          } else {
+            // For non-transaction mutations (like create_account, create_category, create_budget, etc.)
+            // we execute them directly on behalf of the AI!
+            const user = await this.aiChatRepository.getUser();
+            const accounts = fetchedState.accounts.data || [];
+            const categories = fetchedState.categories.data || [];
+
+            const result = await this.aiChatRepository.executeAction(
+              action,
+              user,
+              categories,
+              accounts,
+            );
+            if (result) {
+              actionsExecutedResults.push(result);
+            }
           }
         }
       }
@@ -312,13 +351,26 @@ export class AiChatService {
       reply,
       actionExecuted: lastActionResult,
       actionsExecuted: actionsExecutedResults,
+      choices: lastAgentData?.choices || null,
     };
   }
 
-  async confirmAction(draft: any): Promise<Record<string, unknown>> {
+  async confirmAction(
+    draft: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
     const user = await this.aiChatRepository.getUser();
+    if (draft && draft.type === 'create_account') {
+      return this.aiChatRepository.confirmAccountDraft(
+        draft as unknown as {
+          name: string;
+          account_type?: string;
+          balance?: number;
+        },
+        user,
+      );
+    }
     return this.aiChatRepository.confirmTransactionDraft(
-      draft as { amount: number; type: string },
+      draft as unknown as { amount: number; type: string },
       user,
     );
   }
@@ -405,8 +457,8 @@ export class AiChatService {
       ]);
       const scope =
         scopeParam === 'private' ||
-        scopeParam === 'shared' ||
-        scopeParam === 'household'
+          scopeParam === 'shared' ||
+          scopeParam === 'household'
           ? scopeParam
           : 'household'; // default scope as per PRD/rules
 
@@ -431,6 +483,16 @@ export class AiChatService {
         }
       }
 
+      const payerId = getStringParam(parameters, ['payer_id', 'payerId']);
+      const allocatedUserId = getStringParam(parameters, [
+        'allocated_user_id',
+        'allocatedUserId',
+      ]);
+      const allocationMode = getStringParam(parameters, [
+        'allocation_mode',
+        'allocationMode',
+      ]);
+
       return {
         amount: amountVal,
         description,
@@ -440,6 +502,36 @@ export class AiChatService {
         savingGoalId,
         type: txType,
         scope,
+        confidence: 0.95,
+        needsConfirmation: true,
+        payerId,
+        allocatedUserId,
+        allocationMode,
+      };
+    }
+
+    if (type === 'create_account') {
+      const name = getStringParam(parameters, [
+        'name',
+        'account_name',
+        'accountName',
+      ]).trim();
+      const accType = getStringParam(
+        parameters,
+        ['type', 'account_type', 'accountType'],
+        'bank',
+      );
+      const balanceVal = getFloatParam(
+        parameters,
+        ['balance', 'initial_balance', 'value'],
+        0,
+      );
+
+      return {
+        type: 'create_account',
+        name,
+        account_type: accType,
+        balance: balanceVal,
         confidence: 0.95,
         needsConfirmation: true,
       };

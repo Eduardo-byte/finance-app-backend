@@ -27,6 +27,7 @@ export class AiToolRegistry {
     'create_recurring_transaction',
     'update_recurring_transaction',
     'delete_recurring_transaction',
+    'create_account',
   ];
 
   isFetchAction(action: AgentAction): boolean {
