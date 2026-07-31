@@ -53,6 +53,7 @@ export interface AgentData {
   action?: AgentAction;
   actions?: AgentAction[];
   reply: string;
+  choices?: { text: string; value: string }[] | null;
 }
 
 export function getStringParam(

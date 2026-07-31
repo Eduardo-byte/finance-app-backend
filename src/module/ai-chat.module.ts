@@ -8,8 +8,10 @@ import { AiChatRepository } from 'src/repositories/ai-chat.repository';
 import { AiToolRegistry } from 'src/services/ai/tool-registry.service';
 import { AiActionRouter } from 'src/services/ai/action-router.service';
 
+import { AccountsModule } from './accounts.module';
+
 @Module({
-  imports: [SupabaseModule, AuthModule, AiModule],
+  imports: [SupabaseModule, AuthModule, AiModule, AccountsModule],
   controllers: [AiChatController],
   providers: [AiChatService, AiChatRepository, AiToolRegistry, AiActionRouter],
 })
