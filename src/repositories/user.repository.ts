@@ -5,6 +5,21 @@ import { UserMapper, UserEntity } from 'src/mappers/user.mapper';
 import { UserDto } from 'src/models/user.dto';
 import { SupabaseService } from 'src/db/supabase.service';
 
+interface HouseholdMemberRecord {
+  household_id: string;
+  user_id: string;
+}
+
+interface PartnerProfile {
+  first_name: string | null;
+  email: string | null;
+}
+
+interface UserProfile {
+  payday_day: number | null;
+  minimum_safe_buffer: number | null;
+}
+
 @Injectable()
 export class UserRepository {
   private readonly logger = new Logger(UserRepository.name);
@@ -33,6 +48,46 @@ export class UserRepository {
       throw response.error;
     }
     return (response.data as Record<string, unknown>) || {};
+  }
+
+  async fetchHouseholdId(userId: string): Promise<string | null> {
+    const response = await this.getClient()
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', userId);
+
+    const records = response.data as unknown as HouseholdMemberRecord[] | null;
+    return records?.[0]?.household_id || null;
+  }
+
+  async fetchHouseholdMembers(householdId: string): Promise<string[]> {
+    const response = await this.getClient()
+      .from('household_members')
+      .select('user_id')
+      .eq('household_id', householdId);
+
+    const records = response.data as unknown as HouseholdMemberRecord[] | null;
+    return records?.map((r) => r.user_id) || [];
+  }
+
+  async fetchPartnerProfile(partnerId: string): Promise<PartnerProfile | null> {
+    const response = await this.getClient()
+      .from('profiles')
+      .select('first_name, email')
+      .eq('id', partnerId)
+      .maybeSingle();
+
+    return response.data;
+  }
+
+  async fetchUserProfile(userId: string): Promise<UserProfile | null> {
+    const response = await this.getClient()
+      .from('profiles')
+      .select('payday_day, minimum_safe_buffer')
+      .eq('id', userId)
+      .maybeSingle();
+
+    return response.data;
   }
 
   async updateProfile(

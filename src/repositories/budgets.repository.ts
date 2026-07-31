@@ -9,6 +9,17 @@ export class BudgetsRepository {
     return this.supabaseService.getClient();
   }
 
+  async fetchActiveBudgets(month: number, year: number): Promise<any[]> {
+    const response = await this.getClient()
+      .from('budgets')
+      .select('amount, category_id')
+      .eq('month', month)
+      .eq('year', year);
+
+    if (response.error) throw response.error;
+    return response.data || [];
+  }
+
   async getAll(userId: string): Promise<Record<string, unknown>[]> {
     const response = await this.getClient()
       .from('budgets')

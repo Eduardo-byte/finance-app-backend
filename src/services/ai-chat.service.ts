@@ -25,8 +25,18 @@ interface FetchedState {
   savingGoals: { loaded: boolean; data: SavingGoal[] | null };
 }
 
-function formatSystemContext(fetchedState: FetchedState): SystemContext {
+function formatSystemContext(
+  fetchedState: FetchedState,
+  householdMembers?: { id: string; display_name: string }[],
+): SystemContext {
   const context: SystemContext = {};
+
+  if (householdMembers && householdMembers.length > 0) {
+    context.householdMembers = householdMembers.map((m) => ({
+      id: m.id,
+      displayName: m.display_name,
+    }));
+  }
 
   if (fetchedState.accounts.loaded) {
     context.totalBalance = fetchedState.accounts.data
@@ -126,9 +136,31 @@ export class AiChatService {
     const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
 
+    // Proactively preload accounts, categories, and household members to eliminate hallucinations
+    let householdMembers: { id: string; display_name: string }[] = [];
+    try {
+      householdMembers = await this.aiChatRepository.fetchHouseholdMembers();
+    } catch (err) {
+      console.warn('Error pre-loading household members:', err);
+    }
+
+    try {
+      const accountsRes = await this.aiChatRepository.fetchAccounts();
+      fetchedState.accounts = { loaded: true, data: accountsRes };
+    } catch (err) {
+      console.warn('Error pre-loading accounts:', err);
+    }
+
+    try {
+      const categoriesRes = await this.aiChatRepository.fetchCategories();
+      fetchedState.categories = { loaded: true, data: categoriesRes };
+    } catch (err) {
+      console.warn('Error pre-loading categories:', err);
+    }
+
     const MAX_TURNS = 5;
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
-      const systemContext = formatSystemContext(fetchedState);
+      const systemContext = formatSystemContext(fetchedState, householdMembers);
       const systemPrompt = buildSystemPrompt(systemContext);
 
       const { responseText } = await this.aiService.getAiChatCompletion(

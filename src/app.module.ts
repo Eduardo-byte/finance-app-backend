@@ -13,6 +13,7 @@ import { DashboardModule } from './module/dashboard.module';
 import { AiChatModule } from './module/ai-chat.module';
 import { SavingsModule } from './module/savings.module';
 import { ExpenseNaturesModule } from './module/expense-natures.module';
+import { AccountTypesModule } from './module/account-types.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -32,6 +33,7 @@ import { DatabaseController } from './controllers/database.controller';
     AiChatModule,
     SavingsModule,
     ExpenseNaturesModule,
+    AccountTypesModule,
   ],
   controllers: [DatabaseController],
 })

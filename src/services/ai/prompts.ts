@@ -1,3 +1,8 @@
+export interface HouseholdMember {
+  id: string;
+  displayName: string;
+}
+
 export interface SystemContext {
   totalBalance?: number;
   formattedAccounts?: string;
@@ -6,6 +11,7 @@ export interface SystemContext {
   formattedBills?: string;
   formattedCategories?: string;
   formattedTransactions?: string;
+  householdMembers?: HouseholdMember[];
 }
 
 export function buildSystemPrompt(context: SystemContext): string {
@@ -17,12 +23,20 @@ export function buildSystemPrompt(context: SystemContext): string {
     context.formattedSavingGoals ||
     context.formattedBills ||
     context.formattedCategories ||
-    context.formattedTransactions
+    context.formattedTransactions ||
+    (context.householdMembers && context.householdMembers.length > 0)
   ) {
     contextSection = `
 === RETRIEVED REAL-TIME FINANCIAL CONTEXT ===
 You previously requested and loaded the following live database context:
 `;
+    if (context.householdMembers && context.householdMembers.length > 0) {
+      contextSection += `\n👥 HOUSEHOLD MEMBERS REGISTRY:\n`;
+      context.householdMembers.forEach((m) => {
+        contextSection += `- Member Display Name: "${m.displayName}" (UUID: "${m.id}")\n`;
+      });
+      contextSection += `(Use these exact stable UUIDs for paid_by_id and allocated_user_id parameters when logging transactions for household members. Never guess or hallucinate UUIDs.)\n`;
+    }
     if (context.formattedAccounts) {
       contextSection += `\n💼 TOTAL NET WORTH: $${(context.totalBalance || 0).toFixed(2)}\n\n🏦 BANK ACCOUNTS & ASSETS:\n${context.formattedAccounts}\n`;
     }
@@ -105,7 +119,10 @@ Response Schema (Strictly output a JSON object matching this exact schema):
         "account_name": "string (optional if multiple accounts exist, e.g. HSBC)",
         "saving_goal_name": "string (optional if type is saving, e.g. New Car)",
         "note": "string (e.g., Starbucks)",
-        "date": "YYYY-MM-DD"
+        "date": "YYYY-MM-DD",
+        "payer_id": "string (UUID from HOUSEHOLD MEMBERS REGISTRY. If joint-account funded purchase, set payer_id to null)",
+        "allocated_user_id": "string (UUID from HOUSEHOLD MEMBERS REGISTRY. Enforce: single_user allocation mode -> allocated_user_id is required; equal_split allocation mode -> allocated_user_id must be null)",
+        "allocation_mode": "single_user" | "equal_split"
       }
   } | {
     "type": "update_transaction",
@@ -191,6 +208,14 @@ Response Schema (Strictly output a JSON object matching this exact schema):
     "type": "delete_recurring_transaction",
     "parameters": {
       "id": "string"
+    }
+  } | {
+    "type": "create_account",
+    "parameters": {
+      "name": "string",
+      "type": "string (e.g. bank, credit_card, cash, investment, isa, savings)",
+      "balance": number,
+      "included_in_safe_to_spend": boolean (optional, default true)
     }
   }>
 }

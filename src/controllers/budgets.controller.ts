@@ -5,6 +5,7 @@ import {
   Put,
   Delete,
   Body,
+  Query,
   UseGuards,
   Req,
 } from '@nestjs/common';
@@ -40,20 +41,22 @@ export class BudgetsController {
 
   @Put()
   async update(
+    @Query('id') idParam: string | undefined,
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    const id = body.id as string;
+    const id = idParam || (body?.id as string);
     const amount = body.amount as number;
     return this.budgetsService.update(id, amount, req.user.id);
   }
 
   @Delete()
   async delete(
+    @Query('id') idParam: string | undefined,
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    const id = body.id as string;
+    const id = idParam || (body?.id as string);
     return this.budgetsService.delete(id, req.user.id);
   }
 }

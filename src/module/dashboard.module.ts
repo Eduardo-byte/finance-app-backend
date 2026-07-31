@@ -6,8 +6,21 @@ import { DashboardController } from 'src/controllers/dashboard.controller';
 import { DashboardService } from 'src/services/dashboard.service';
 import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
 
+import { UserModule } from './user.module';
+import { AccountsModule } from './accounts.module';
+import { TransactionsModule } from './transactions.module';
+import { BudgetsModule } from './budgets.module';
+
 @Module({
-  imports: [SupabaseModule, AuthModule, AiModule],
+  imports: [
+    SupabaseModule,
+    AuthModule,
+    AiModule,
+    UserModule,
+    AccountsModule,
+    TransactionsModule,
+    BudgetsModule,
+  ],
   controllers: [DashboardController],
   providers: [DashboardService, DashboardSummaryService],
 })
