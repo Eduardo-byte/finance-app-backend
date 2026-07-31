@@ -1,0 +1,92 @@
+# 🏰 Premium Finance App - Backend Architecture Bible
+
+This document is the absolute master reference for the **finance-app-backend** repository. It explains every directory, subfolder, and file, detailing the "Why" and "How" of the system's construction.
+
+---
+
+## 🧭 1. Architectural Philosophy: The Layered Pattern
+
+We use a strict **Controller ──► Service ──► Repository** pattern. 
+
+### Why this pattern?
+*   **Separation of Concerns**: Each layer has exactly one responsibility. Controllers handle the "Web", Services handle "Logic", and Repositories handle "Data".
+*   **Security**: By keeping database access strictly in Repositories, we can enforce **Row-Level Security (RLS)** centrally.
+*   **Testability**: We can test business logic in Services without needing a live database.
+
+---
+
+## 📂 2. Full Folder & File Registry
+
+### 📁 `src/` (The Core Source)
+This is where the entire application logic lives.
+
+*   **`main.ts`**: The application's heart. It bootstraps the NestJS app, configures CORS, and starts the server on Port 3000.
+*   **`app.module.ts`**: The root configuration. It imports and coordinates every other module in the system.
+
+#### 📁 `src/controllers/` (The HTTP Gateway)
+Handles incoming requests and outgoing responses.
+*   **`accounts.controller.ts`**: Manages bank account endpoints.
+*   **`ai-chat.controller.ts`**: Handles conversational AI and action confirmations.
+*   **`analytics.controller.ts`**: Exposes spending stats and pie chart data.
+*   **`auth.controller.ts`**: Handles login/signup and profile retrieval.
+*   **`budgets.controller.ts`**: Manages category spending limits.
+*   **`dashboard.controller.ts`**: Aggregates data for the Home screen (exposes legacy `/dashboard/stats` and premium `/dashboard/summary` routes).
+*   **`transactions.controller.ts`**: Handles the main financial ledger.
+*   **`savings.controller.ts`**: Manages savings goals and pots.
+
+#### 📁 `src/services/` (The Business Brain)
+Where the actual logic and calculation rules live.
+*   **`ai-chat.service.ts`**: The most complex service. Manages the agentic **ReAct Loop** (Reasoning & Action) and **Draft Interception** logic.
+*   **`dashboard-summary.service.ts`**: Computes the real-time deterministic "Safe to Spend" formula (utilizing profile settings and account filters) and maps out payday countdown and progress bar metrics.
+*   **`dashboard.service.ts`**: Computes the legacy "Safe to Spend" formula and insights.
+*   **`analytics.service.ts`**: Aggregates totals by category and nature.
+*   **`ai/` (Subfolder)**: Contains the AI engine core (action router, prompts compiler, and providers for Gemini, OpenAI, and Ollama).
+
+#### 📁 `src/repositories/` (The Persistence Layer)
+The *only* place allowed to talk to Supabase.
+*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table).
+*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT.
+
+#### 📁 `src/module/` (The Dependency Injector)
+Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`) tells NestJS which controllers, services, and repositories belong together.
+
+#### 📁 `src/auth/` (The Security Guard)
+*   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase, and populates the `request.user` object.
+
+#### 📁 `src/db/` (The Database Engine)
+*   **`supabase.service.ts`**: Manages the connection to Supabase. It is **Request-Scoped**, ensuring every API call has its own isolated, secure database connection.
+
+#### 📁 `src/models/` & `src/mappers/` (The Data Translators)
+*   **Models**: Define the shape of data (DTOs) entering and leaving the API.
+*   **Mappers**: Convert raw database rows into clean, typed models for the frontend.
+
+#### 📁 `test/unit/` (The Quality Assurance)
+Contains unit tests for the core services, ensuring that calculations and AI turn-loops never break during updates. Following the **Global Development Protocol**, test files are strictly kept outside of the `src/` directory.
+
+---
+
+### 📁 `supabase/migrations/` (The Database Blueprint)
+This folder contains the "DNA" of your database. Each `.sql` file is a versioned step in your schema's evolution.
+*   **`initial_schema.sql`**: Creates the base tables.
+*   **`transaction_triggers.sql`**: Logic for automatic balance updates.
+*   **`saving_goals.sql`**: Schema for savings pots.
+*   **`fix_sync_transaction_hidden_and_scope.sql`**: The logic for your privacy shield.
+
+---
+
+### 📁 `test/scripts/` (The Maintenance Workshop)
+A collection of standalone TypeScript scripts used to manually inspect the database, test specific AI behaviors, or run maintenance tasks without launching the full server.
+
+---
+
+## 🚀 3. Logic Flow Walkthrough
+1.  **Request**: Frontend sends a JWT to a Controller.
+2.  **Auth**: `AuthGuard` validates the JWT.
+3.  **Client**: `SupabaseService` builds a private DB client for that user.
+4.  **Service**: Controller calls a Service to run logic.
+5.  **Data**: Service calls a Repository to fetch/save data.
+6.  **RLS**: Supabase checks the JWT and restricts data access (Row-Level Security).
+7.  **Response**: Data returns to the Frontend.
+
+---
+*Last Updated: 2026-07-01 (Milestone 6 Rebuild complete)*

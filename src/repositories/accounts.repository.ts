@@ -1,12 +1,43 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 
+interface AccountMembership {
+  account_id: string;
+  user_id: string;
+  ownership_percentage: number;
+}
+
 @Injectable()
 export class AccountsRepository {
   constructor(private readonly supabaseService: SupabaseService) {}
 
   private getClient() {
     return this.supabaseService.getClient();
+  }
+
+  async fetchAccountsWithBalances(): Promise<any[]> {
+    const response = await this.getClient()
+      .from('accounts')
+      .select(
+        'id, user_id, name, type, balance_minor, included_in_safe_to_spend',
+      );
+
+    if (response.error) throw response.error;
+    return response.data || [];
+  }
+
+  async fetchAccountMemberships(
+    accountIds: string[],
+  ): Promise<AccountMembership[]> {
+    if (accountIds.length === 0) return [];
+
+    const response = await this.getClient()
+      .from('account_members')
+      .select('account_id, user_id, ownership_percentage')
+      .in('account_id', accountIds);
+
+    if (response.error) throw response.error;
+    return response.data;
   }
 
   async getAll(): Promise<Record<string, unknown>[]> {

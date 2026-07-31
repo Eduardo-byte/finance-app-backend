@@ -11,7 +11,8 @@ export class AnalyticsController {
   async getAnalytics(
     @Query('month') month?: string,
     @Query('year') year?: string,
+    @Query('filter') filter?: 'my_share' | 'household' | 'combined',
   ) {
-    return this.analyticsService.getAnalytics(month, year);
+    return this.analyticsService.getAnalytics(month, year, filter);
   }
 }

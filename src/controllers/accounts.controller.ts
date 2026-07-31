@@ -45,7 +45,8 @@ export class AccountsController {
     @Body() body: Record<string, unknown>,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.accountsService.update(id, body, req.user.id);
+    const accountId = id || (body?.id as string);
+    return this.accountsService.update(accountId, body, req.user.id);
   }
 
   @Delete()

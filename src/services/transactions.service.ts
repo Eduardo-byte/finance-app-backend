@@ -32,4 +32,22 @@ export class TransactionsService {
   async delete(id: string, userId: string) {
     return this.transactionsRepository.delete(id, userId);
   }
+
+  async getRecurring(userId: string): Promise<Record<string, unknown>[]> {
+    return this.transactionsRepository.getRecurring(userId);
+  }
+
+  async createRecurring(
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.transactionsRepository.createRecurring(body, userId);
+  }
+
+  async deleteRecurring(
+    id: string,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.transactionsRepository.deleteRecurring(id, userId);
+  }
 }

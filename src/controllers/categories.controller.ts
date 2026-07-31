@@ -1,4 +1,14 @@
-import { Controller, Get, Post, Body, UseGuards, Req } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Body,
+  Query,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { User } from '@supabase/supabase-js';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -27,5 +37,20 @@ export class CategoriesController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.categoriesService.create(body, req.user.id);
+  }
+
+  @Put()
+  async update(
+    @Query('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const categoryId = id || (body?.id as string);
+    return this.categoriesService.update(categoryId, body, req.user.id);
+  }
+
+  @Delete()
+  async delete(@Query('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.categoriesService.delete(id, req.user.id);
   }
 }

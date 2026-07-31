@@ -32,6 +32,48 @@ export class AiChatRepository {
 
   // --- Dynamic AI Fetch Actions ---
 
+  async fetchHouseholdMembers(): Promise<
+    { id: string; display_name: string }[]
+  > {
+    const { data: memberRecs } = await this.getClient()
+      .from('household_members')
+      .select('household_id');
+
+    interface HouseholdMemberRecord {
+      household_id: string;
+      user_id: string;
+    }
+
+    interface HouseholdMemberQueryResult {
+      user_id: string;
+      profiles: {
+        first_name: string | null;
+        email: string | null;
+      } | null;
+    }
+
+    const householdId = (
+      memberRecs as unknown as HouseholdMemberRecord[] | null
+    )?.[0]?.household_id;
+    if (!householdId) return [];
+
+    const { data: members } = await this.getClient()
+      .from('household_members')
+      .select('user_id, profiles(first_name, email)')
+      .eq('household_id', householdId);
+
+    return (
+      (members as unknown as HouseholdMemberQueryResult[] | null)?.map((m) => {
+        const p = m.profiles;
+        const name = p?.first_name || p?.email?.split('@')[0] || 'Member';
+        return {
+          id: m.user_id,
+          display_name: name.charAt(0).toUpperCase() + name.slice(1),
+        };
+      }) || []
+    );
+  }
+
   async fetchAccounts(): Promise<Account[]> {
     const res = await this.getClient().from('accounts').select('*');
     if (res.error) throw res.error;
@@ -89,7 +131,46 @@ export class AiChatRepository {
     let actionExecutedResult: Record<string, unknown> | null = null;
     const supabase = this.getClient();
 
-    if (type === 'create_category') {
+    if (type === 'create_account') {
+      const name = getStringParam(parameters, [
+        'name',
+        'account_name',
+        'accountName',
+      ]).trim();
+      const accType = getStringParam(
+        parameters,
+        ['type', 'account_type', 'accountType'],
+        'bank',
+      );
+      const balanceVal = getFloatParam(parameters, [
+        'balance',
+        'initial_balance',
+        'value',
+      ]);
+
+      if (!name) {
+        throw new Error('Account name is missing from parameters');
+      }
+
+      const accRes = await supabase
+        .from('accounts')
+        .insert({
+          name,
+          type: accType,
+          balance: balanceVal || 0,
+          user_id: user.id,
+        })
+        .select()
+        .single();
+
+      if (accRes.error) throw accRes.error;
+      accounts.push(accRes.data as Account);
+      actionExecutedResult = {
+        type: 'create_account',
+        data: accRes.data as Record<string, unknown>,
+      };
+      console.log(`AI Agent successfully created Account: ${name}`);
+    } else if (type === 'create_category') {
       const name = getStringParam(parameters, [
         'name',
         'category_name',
@@ -228,6 +309,9 @@ export class AiChatRepository {
           type: txType,
           date: date,
           note: note,
+          created_by_id: user.id,
+          paid_by_id:
+            getStringParam(parameters, ['payer_id', 'payerId']) || user.id,
         })
         .select()
         .single();
@@ -527,5 +611,115 @@ export class AiChatRepository {
     }
 
     return actionExecutedResult;
+  }
+
+  async confirmTransactionDraft(
+    draft: {
+      amount: number;
+      type: string;
+      categoryName?: string;
+      categoryId?: string;
+      accountId?: string;
+      description?: string;
+      scope?: string;
+      date?: string;
+      payerId?: string;
+    },
+    user: User,
+  ): Promise<Record<string, unknown>> {
+    const supabase = this.getClient();
+
+    // 1. Resolve Category ID
+    let categoryId = draft.categoryId;
+    const categoryName = draft.categoryName;
+    if (!categoryId && categoryName) {
+      const categories = await this.fetchCategories();
+      const matched = categories.find(
+        (c) => c.name.toLowerCase() === categoryName.toLowerCase(),
+      );
+      if (matched) {
+        categoryId = matched.id;
+      } else {
+        const catRes = await supabase
+          .from('categories')
+          .insert({
+            name: categoryName,
+            type: draft.type || 'expense',
+            user_id: user.id,
+          })
+          .select()
+          .single();
+        if (catRes.error) throw catRes.error;
+        const data = catRes.data as { id: string };
+        categoryId = data.id;
+      }
+    }
+
+    // 2. Resolve Account ID
+    let accountId = draft.accountId;
+    if (!accountId) {
+      const accounts = await this.fetchAccounts();
+      if (accounts && accounts.length > 0) {
+        accountId = accounts[0].id;
+      } else {
+        throw new Error(
+          'No financial accounts available to log this transaction.',
+        );
+      }
+    }
+
+    // 3. Create the transaction
+    const date = draft.date || new Date().toISOString().split('T')[0];
+    const scope = draft.scope || 'household';
+    const isHidden = scope === 'private';
+
+    const txRes = await supabase
+      .from('transactions')
+      .insert({
+        user_id: user.id,
+        account_id: accountId,
+        category_id: categoryId || null,
+        amount: draft.amount,
+        type: draft.type || 'expense',
+        date,
+        note: draft.description || 'Confirmed via AI Assistant',
+        scope,
+        is_hidden: isHidden,
+        created_by_id: user.id,
+        paid_by_id: draft.payerId || user.id,
+      })
+      .select()
+      .single();
+
+    if (txRes.error) throw txRes.error;
+    return txRes.data as Record<string, unknown>;
+  }
+
+  async confirmAccountDraft(
+    draft: {
+      name: string;
+      account_type?: string;
+      balance?: number;
+    },
+    user: User,
+  ): Promise<Record<string, unknown>> {
+    const supabase = this.getClient();
+    const name = draft.name.trim();
+    const accType = draft.account_type || 'bank';
+    const balance = draft.balance || 0;
+
+    const accRes = await supabase
+      .from('accounts')
+      .insert({
+        name,
+        type: accType,
+        balance,
+        user_id: user.id,
+      })
+      .select()
+      .single();
+
+    if (accRes.error) throw accRes.error;
+    return accRes.data as Record<string, unknown>;
   }
 }

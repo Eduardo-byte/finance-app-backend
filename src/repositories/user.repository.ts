@@ -3,6 +3,22 @@ import { SupabaseClient } from '@supabase/supabase-js';
 import { UserException } from 'src/exceptions/user.exception';
 import { UserMapper, UserEntity } from 'src/mappers/user.mapper';
 import { UserDto } from 'src/models/user.dto';
+import { SupabaseService } from 'src/db/supabase.service';
+
+interface HouseholdMemberRecord {
+  household_id: string;
+  user_id: string;
+}
+
+interface PartnerProfile {
+  first_name: string | null;
+  email: string | null;
+}
+
+interface UserProfile {
+  payday_day: number | null;
+  minimum_safe_buffer: number | null;
+}
 
 @Injectable()
 export class UserRepository {
@@ -11,9 +27,84 @@ export class UserRepository {
 
   constructor(
     @Inject('SUPABASE_CLIENT') private readonly supabase: SupabaseClient,
+    private readonly supabaseService: SupabaseService,
     @Inject() private readonly mapper: UserMapper,
   ) {
     // Initialized
+  }
+
+  private getClient() {
+    return this.supabaseService.getClient();
+  }
+
+  async getProfile(userId: string): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (response.error) {
+      throw response.error;
+    }
+    return (response.data as Record<string, unknown>) || {};
+  }
+
+  async fetchHouseholdId(userId: string): Promise<string | null> {
+    const response = await this.getClient()
+      .from('household_members')
+      .select('household_id')
+      .eq('user_id', userId);
+
+    const records = response.data as unknown as HouseholdMemberRecord[] | null;
+    return records?.[0]?.household_id || null;
+  }
+
+  async fetchHouseholdMembers(householdId: string): Promise<string[]> {
+    const response = await this.getClient()
+      .from('household_members')
+      .select('user_id')
+      .eq('household_id', householdId);
+
+    const records = response.data as unknown as HouseholdMemberRecord[] | null;
+    return records?.map((r) => r.user_id) || [];
+  }
+
+  async fetchPartnerProfile(partnerId: string): Promise<PartnerProfile | null> {
+    const response = await this.getClient()
+      .from('profiles')
+      .select('first_name, email')
+      .eq('id', partnerId)
+      .maybeSingle();
+
+    return response.data;
+  }
+
+  async fetchUserProfile(userId: string): Promise<UserProfile | null> {
+    const response = await this.getClient()
+      .from('profiles')
+      .select('payday_day, minimum_safe_buffer')
+      .eq('id', userId)
+      .maybeSingle();
+
+    return response.data;
+  }
+
+  async updateProfile(
+    userId: string,
+    body: { payday_day?: number; minimum_safe_buffer?: number },
+  ): Promise<Record<string, unknown>> {
+    const response = await this.getClient()
+      .from('profiles')
+      .update(body)
+      .eq('id', userId)
+      .select()
+      .single();
+
+    if (response.error) {
+      throw response.error;
+    }
+    return (response.data as Record<string, unknown>) || {};
   }
 
   async getAll(): Promise<UserDto[]> {
