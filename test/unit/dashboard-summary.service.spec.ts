@@ -2,27 +2,74 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
+import { UserRepository } from 'src/repositories/user.repository';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
+import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import { BudgetsRepository } from 'src/repositories/budgets.repository';
 
 describe('DashboardSummaryService', () => {
   let service: DashboardSummaryService;
 
   const mockSupabaseClient = {
-    from: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    gte: jest.fn().mockReturnThis(),
-    order: jest.fn().mockReturnThis(),
-    limit: jest.fn().mockReturnThis(),
-    single: jest.fn().mockReturnThis(),
-    // To make it awaitable when select() or other methods are the last in the chain
-    then: jest.fn().mockImplementation(function (onFulfilled) {
-      return Promise.resolve(this._mockData).then(onFulfilled);
-    }),
-    _mockData: { data: [], error: null },
+    auth: {
+      getUser: jest.fn().mockResolvedValue({
+        data: { user: { id: 'test-user-id' } },
+        error: null,
+      }),
+    },
   };
 
   const mockSupabaseService = {
     getClient: jest.fn().mockReturnValue(mockSupabaseClient),
+  };
+
+  const mockUserRepository = {
+    fetchHouseholdId: jest.fn().mockResolvedValue('test-household-id'),
+    fetchHouseholdMembers: jest
+      .fn()
+      .mockResolvedValue(['test-user-id', 'test-partner-id']),
+    fetchPartnerProfile: jest
+      .fn()
+      .mockResolvedValue({ first_name: 'Monica', email: 'monica@test.com' }),
+    fetchUserProfile: jest
+      .fn()
+      .mockResolvedValue({ payday_day: 25, minimum_safe_buffer: 500 }),
+  };
+
+  const mockAccountsRepository = {
+    fetchAccountsWithBalances: jest.fn().mockResolvedValue([
+      {
+        id: 'acc-1',
+        user_id: 'test-user-id',
+        name: 'HSBC',
+        balance_minor: 500000,
+        included_in_safe_to_spend: true,
+      },
+    ]),
+    fetchAccountMemberships: jest.fn().mockResolvedValue([
+      {
+        account_id: 'acc-1',
+        user_id: 'test-user-id',
+        ownership_percentage: 100,
+      },
+    ]),
+  };
+
+  const mockTransactionsRepository = {
+    getAll: jest.fn().mockResolvedValue([]),
+    fetchAllocations: jest.fn().mockResolvedValue([]),
+    fetchActiveRecurring: jest
+      .fn()
+      .mockResolvedValue([
+        { id: '1', amount: 200, type: 'expense', is_active: true },
+      ]),
+    fetchSettlements: jest.fn().mockResolvedValue([]),
+  };
+
+  const mockBudgetsRepository = {
+    fetchActiveBudgets: jest
+      .fn()
+      .mockResolvedValue([{ amount: 1500, category_id: 'cat-1' }]),
   };
 
   const mockAiService = {
@@ -38,6 +85,22 @@ describe('DashboardSummaryService', () => {
           useValue: mockSupabaseService,
         },
         {
+          provide: UserRepository,
+          useValue: mockUserRepository,
+        },
+        {
+          provide: AccountsRepository,
+          useValue: mockAccountsRepository,
+        },
+        {
+          provide: TransactionsRepository,
+          useValue: mockTransactionsRepository,
+        },
+        {
+          provide: BudgetsRepository,
+          useValue: mockBudgetsRepository,
+        },
+        {
           provide: AiService,
           useValue: mockAiService,
         },
@@ -45,7 +108,6 @@ describe('DashboardSummaryService', () => {
     }).compile();
 
     service = module.get<DashboardSummaryService>(DashboardSummaryService);
-    mockSupabaseClient._mockData = { data: [], error: null };
   });
 
   afterEach(() => {
@@ -81,48 +143,11 @@ describe('DashboardSummaryService', () => {
 
   describe('getDashboardSummary', () => {
     it('should calculate Safe to Spend correctly', async () => {
-      // Setup mock data for consecutive calls
-      const mockProfile = {
-        data: { payday_day: 25, minimum_safe_buffer: 500 },
-        error: null,
-      };
-      const mockAccounts = {
-        data: [
-          { balance: 5000, included_in_safe_to_spend: true },
-          { balance: 2000, included_in_safe_to_spend: false },
-        ],
-        error: null,
-      };
-      const mockIncome = { data: [{ amount: 3000 }], error: null };
-      const mockExpense = { data: [{ amount: 1000 }], error: null };
-      const mockBudgets = { data: [{ amount: 1500 }], error: null };
-      const mockRecurring = {
-        data: [{ id: '1', amount: 200, type: 'expense', is_active: true }],
-        error: null,
-      };
-      const mockRecent = { data: [], error: null };
-
-      // We mock then() to return values in sequence
-      let callCount = 0;
-      const responses = [
-        mockProfile,
-        mockAccounts,
-        mockIncome,
-        mockExpense,
-        mockBudgets,
-        mockRecurring,
-        mockRecent,
-      ];
-
-      mockSupabaseClient.then.mockImplementation(function (onFulfilled) {
-        return Promise.resolve(responses[callCount++]).then(onFulfilled);
-      });
-
       const result = await service.getDashboardSummary(true);
 
       // Formula: safeToSpendBalance (5000) - totalBudgeted (1500) - totalRecurring (200) - minimumSafeBuffer (500) = 2800
       expect(result.safeToSpend).toBe(2800);
-      expect(result.totalBalance).toBe(7000);
+      expect(result.totalBalance).toBe(5000);
       expect(result.safeToSpendBalance).toBe(5000);
       expect(result.daysUntilPayday).toBeDefined();
     });

@@ -144,5 +144,54 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 ```
 
+### 📁 `public.households` (Canonical Households)
+Tracks canonical household units.
+*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
+*   **`created_at`** (`timestamp with time zone`): Default `now()`.
+
+### 📁 `public.household_members` (Household Membership Registry)
+Maps users explicitly to a household.
+*   **`household_id`** (`uuid`): References `public.households(id) ON DELETE CASCADE`.
+*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
+*   **`role`** (`text`): Default `'member'`.
+*   **`joined_at`** (`timestamp with time zone`): Default `now()`.
+*   **Constraints**: Primary Key: `(household_id, user_id)`.
+
+### 📁 `public.account_members` (Account Access & Ownership Percentage)
+Determines explicit ownership percentage for bank accounts, preventing relative assumptions.
+*   **`account_id`** (`uuid`): References `public.accounts(id) ON DELETE CASCADE`.
+*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
+*   **`role`** (`text`): Default `'owner'`.
+*   **`ownership_percentage`** (`integer`): Default `100` (e.g. 50 for joint, 100 for personal).
+*   **Constraints**: Primary Key: `(account_id, user_id)`.
+
+### 📁 `public.transaction_allocations` (Absolute Expense Splitting Ledger)
+Stores exact absolute allocations of expenses in database-level minor units (cents).
+*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
+*   **`transaction_id`** (`uuid`): References `public.transactions(id) ON DELETE CASCADE`.
+*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
+*   **`amount_minor`** (`bigint`): Explicit amount in pennies allocated to this user.
+*   **`created_at`** (`timestamp with time zone`): Default `now()`.
+*   **Constraints**: Unique composite: `unique(transaction_id, user_id)`. Enforced sum trigger.
+
+### 📁 `public.settlements` (Dedicated Debt Settlements Ledger)
+Tracks direct bank transfers or cash settlements to clear couples debt. Excluded from spending budgets and categories.
+*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
+*   **`from_user_id`** (`uuid`): Sender profile UUID. References `public.profiles(id) ON DELETE CASCADE`.
+*   **`to_user_id`** (`uuid`): Recipient profile UUID. References `public.profiles(id) ON DELETE CASCADE`.
+*   **`from_account_id`** (`uuid`, Nullable): Funding source account. References `public.accounts(id) ON DELETE SET NULL`.
+*   **`amount_minor`** (`bigint`): Transferred amount in pennies.
+*   **`settled_at`** (`timestamp with time zone`): Default `now()`.
+*   **`created_by_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
+*   **Constraints**: `CHECK (from_user_id <> to_user_id)`.
+
+### 📁 `public.account_types` (Dynamic Custom Account Types)
+Stores dynamic custom account types for assets.
+*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
+*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
+*   **`name`** (`text`): Custom account type name.
+*   **`created_at`** (`timestamp with time zone`): Default `now()`.
+*   **Constraints**: Unique composite constraint: `unique(user_id, name)`.
+
 ---
-*Last Updated: 2026-07-01 (Database Schema Audit complete)*
+*Last Updated: 2026-07-31 (Absolute Couples Finance Migration and Dynamic Account Types complete)*

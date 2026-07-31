@@ -11,5 +11,6 @@ import { AuthModule } from 'src/auth/auth.module';
   imports: [SupabaseModule, AuthModule],
   controllers: [UserController],
   providers: [UserService, UserRepository, UserMapper, AuthGuard],
+  exports: [UserService, UserRepository, UserMapper],
 })
 export class UserModule {}

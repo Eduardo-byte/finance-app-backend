@@ -2,9 +2,17 @@ import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 import { buildDashboardInsightsPrompt } from './ai/prompts';
+import { UserRepository } from 'src/repositories/user.repository';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
+import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import { BudgetsRepository } from 'src/repositories/budgets.repository';
 
 interface DashboardAccount {
-  balance: number;
+  id: string;
+  user_id: string;
+  name: string;
+  type: string;
+  balance_minor: number;
   included_in_safe_to_spend: boolean;
 }
 
@@ -15,6 +23,35 @@ interface DashboardRecurring {
   next_run_date: string;
   note?: string;
   type: 'income' | 'expense';
+}
+
+interface TransactionAllocation {
+  transaction_id: string;
+  user_id: string;
+  amount_minor: number;
+}
+
+interface SettlementItem {
+  from_user_id: string;
+  to_user_id: string;
+  amount_minor: number;
+}
+
+interface DashboardTransaction {
+  id: string;
+  user_id: string;
+  account_id: string;
+  category_id: string | null;
+  amount_minor: number;
+  type: 'income' | 'expense' | 'settlement';
+  date: string;
+  note: string | null;
+  paid_by_id: string | null;
+}
+
+interface DashboardBudget {
+  amount: number;
+  category_id: string;
 }
 
 interface AiDashboardData {
@@ -31,13 +68,13 @@ interface AiDashboardData {
 export class DashboardSummaryService {
   constructor(
     private readonly supabaseService: SupabaseService,
+    private readonly userRepository: UserRepository,
+    private readonly accountsRepository: AccountsRepository,
+    private readonly transactionsRepository: TransactionsRepository,
+    private readonly budgetsRepository: BudgetsRepository,
     private readonly aiService: AiService,
   ) {
     // Initialized
-  }
-
-  private getClient() {
-    return this.supabaseService.getClient();
   }
 
   async getDashboardSummary(skipAi = false): Promise<any> {
@@ -45,115 +82,245 @@ export class DashboardSummaryService {
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth() + 1;
 
-    // 1. Fetch User Profile for Payday and Buffer
-    const { data: profile } = (await this.getClient()
-      .from('profiles')
-      .select('payday_day, minimum_safe_buffer')
-      .single()) as {
-      data: { payday_day: number; minimum_safe_buffer: number };
-    };
+    // 1. Fetch User and Household Profiles
+    const {
+      data: { user },
+    } = await this.supabaseService.getClient().auth.getUser();
+    if (!user) throw new Error('Unauthenticated user in summary service');
+    const currentUserId = user.id;
+
+    // Fetch canonical household member list
+    const householdId =
+      await this.userRepository.fetchHouseholdId(currentUserId);
+    let householdMembers: string[] = [];
+    if (householdId) {
+      householdMembers =
+        await this.userRepository.fetchHouseholdMembers(householdId);
+    } else {
+      householdMembers = [currentUserId];
+    }
+
+    const partnerId =
+      householdMembers.find((id) => id !== currentUserId) || null;
+
+    // Get partner's display first name or email
+    let partnerName = 'Partner';
+    if (partnerId) {
+      const partnerProfile =
+        await this.userRepository.fetchPartnerProfile(partnerId);
+      if (partnerProfile) {
+        partnerName =
+          partnerProfile.first_name ||
+          partnerProfile.email?.split('@')[0] ||
+          'Partner';
+        partnerName =
+          partnerName.charAt(0).toUpperCase() + partnerName.slice(1);
+      }
+    }
+
+    // 2. Fetch User Profile for Payday and Buffer
+    const profile = await this.userRepository.fetchUserProfile(currentUserId);
 
     const paydayDay = profile?.payday_day ?? 1;
     const minimumSafeBuffer = Number(profile?.minimum_safe_buffer ?? 0);
 
-    // 2. Fetch Accounts
-    const { data: accountsRaw, error: accountsError } = await this.getClient()
-      .from('accounts')
-      .select('balance, included_in_safe_to_spend');
+    // 3. Fetch Accounts & Memberships (Applying Snapshot Balances)
+    const accounts =
+      (await this.accountsRepository.fetchAccountsWithBalances()) as unknown as DashboardAccount[];
 
-    if (accountsError) throw accountsError;
-    const accounts: DashboardAccount[] = accountsRaw || [];
+    const accountIds = accounts.map((a) => a.id);
+    const memberships =
+      await this.accountsRepository.fetchAccountMemberships(accountIds);
 
-    const totalBalance = accounts.reduce(
-      (acc, curr) => acc + Number(curr.balance || 0),
-      0,
-    );
-    const safeToSpendBalance = accounts
-      .filter((acc) => acc.included_in_safe_to_spend !== false)
-      .reduce((acc, curr) => acc + Number(curr.balance || 0), 0);
+    // Calculate total net worth and safeToSpendBalance scaling by ownership percentage
+    let totalBalanceMinor = 0;
+    let safeToSpendBalanceMinor = 0;
 
-    // 3. Fetch Monthly Income & Expenses
+    for (const acc of accounts) {
+      const accountMembership = memberships.find(
+        (m) => m.account_id === acc.id && m.user_id === currentUserId,
+      );
+      if (!accountMembership) continue;
+
+      const ownership = accountMembership.ownership_percentage ?? 100;
+      const myAllocatedBalanceMinor =
+        (Number(acc.balance_minor || 0) * ownership) / 100;
+
+      totalBalanceMinor += myAllocatedBalanceMinor;
+
+      if (acc.included_in_safe_to_spend !== false) {
+        safeToSpendBalanceMinor += myAllocatedBalanceMinor;
+      }
+    }
+
+    const totalBalance = totalBalanceMinor / 100;
+    const safeToSpendBalance = safeToSpendBalanceMinor / 100;
+
+    // 4. Fetch All Transactions for current cycle & allocations
     const firstDayOfMonth = new Date(
       now.getFullYear(),
       now.getMonth(),
       1,
     ).toISOString();
+    const firstDayOfMonthStr = firstDayOfMonth.split('T')[0];
 
-    const { data: incomeRaw } = await this.getClient()
-      .from('transactions')
-      .select('amount')
-      .eq('type', 'income')
-      .gte('date', firstDayOfMonth);
+    const transactions =
+      (await this.transactionsRepository.getAll()) as unknown as DashboardTransaction[];
 
-    const monthlyIncome =
-      (incomeRaw as { amount: number }[])?.reduce(
-        (acc, curr) => acc + Number(curr.amount || 0),
+    const txIds = transactions.map((t) => t.id);
+    const allocations = (await this.transactionsRepository.fetchAllocations(
+      txIds,
+    )) as unknown as TransactionAllocation[];
+
+    // 5. Compute Monthly Income & Expenses (My personal allocated shares)
+    const monthlyExpensesMinor = transactions
+      .filter((t) => t.type === 'expense' && t.date >= firstDayOfMonthStr)
+      .reduce((sum, t) => {
+        const myAlloc = allocations.find(
+          (a) => a.transaction_id === t.id && a.user_id === currentUserId,
+        );
+        return sum + Number(myAlloc?.amount_minor || 0);
+      }, 0);
+
+    const monthlyIncomeMinor = transactions
+      .filter((t) => t.type === 'income' && t.date >= firstDayOfMonthStr)
+      .reduce((sum, t) => {
+        const myAlloc = allocations.find(
+          (a) => a.transaction_id === t.id && a.user_id === currentUserId,
+        );
+        if (myAlloc) return sum + Number(myAlloc.amount_minor);
+        return t.user_id === currentUserId
+          ? sum + Number(t.amount_minor || 0)
+          : sum;
+      }, 0);
+
+    const monthlyExpenses = monthlyExpensesMinor / 100;
+    const monthlyIncome = monthlyIncomeMinor / 100;
+
+    // 6. Fetch Budgets & Compute Remaining Budgets
+    const budgets = (await this.budgetsRepository.fetchActiveBudgets(
+      currentMonth,
+      currentYear,
+    )) as unknown as DashboardBudget[];
+
+    let totalBudgetedMinor = 0;
+    let remainingBudgetMinorSum = 0;
+
+    for (const b of budgets) {
+      const budgetAmountMinor = Math.round(Number(b.amount || 0) * 100);
+      totalBudgetedMinor += budgetAmountMinor;
+
+      // Spent on user's allocations in this category this month
+      const categorySpentMinor = transactions
+        .filter(
+          (t) =>
+            t.type === 'expense' &&
+            t.category_id === b.category_id &&
+            t.date >= firstDayOfMonthStr,
+        )
+        .reduce((sum, t) => {
+          const myAlloc = allocations.find(
+            (a) => a.transaction_id === t.id && a.user_id === currentUserId,
+          );
+          return sum + Number(myAlloc?.amount_minor || 0);
+        }, 0);
+
+      const remainingBudgetMinor = Math.max(
         0,
-      ) || 0;
+        budgetAmountMinor - categorySpentMinor,
+      );
+      remainingBudgetMinorSum += remainingBudgetMinor;
+    }
 
-    const { data: expenseRaw } = await this.getClient()
-      .from('transactions')
-      .select('amount')
-      .eq('type', 'expense')
-      .gte('date', firstDayOfMonth);
+    const totalBudgeted = totalBudgetedMinor / 100;
+    const remainingReservedBudgets = remainingBudgetMinorSum / 100;
 
-    const monthlyExpenses =
-      (expenseRaw as { amount: number }[])?.reduce(
-        (acc, curr) => acc + Number(curr.amount || 0),
-        0,
-      ) || 0;
+    // 7. Fetch Recurring Expenses
+    const recurring =
+      (await this.transactionsRepository.fetchActiveRecurring()) as unknown as DashboardRecurring[];
 
-    // 4. Fetch Budgets
-    const { data: budgetsRaw } = await this.getClient()
-      .from('budgets')
-      .select('amount')
-      .eq('month', currentMonth)
-      .eq('year', currentYear);
-
-    const totalBudgeted =
-      (budgetsRaw as { amount: number }[])?.reduce(
-        (acc, curr) => acc + Number(curr.amount || 0),
-        0,
-      ) || 0;
-
-    // 5. Fetch Recurring Expenses
-    const { data: recurringRaw } = await this.getClient()
-      .from('recurring_transactions')
-      .select('*')
-      .eq('is_active', true);
-
-    const recurring: DashboardRecurring[] =
-      (recurringRaw as DashboardRecurring[]) || [];
     const totalRecurring = recurring
       .filter((r) => r.type === 'expense')
       .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
 
-    // 6. Compute Safe to Spend
-    // Formula: Combined Balances (included) - Active Budgets - Upcoming Bills - User Buffer
+    // 8. Compute Safe to Spend (Precision Formula)
+    // Safe-to-Spend = Eligible Spending Balances - Remaining Reserved Budgets - Upcoming Bills - User Buffer
     const safeToSpend =
-      safeToSpendBalance - totalBudgeted - totalRecurring - minimumSafeBuffer;
+      safeToSpendBalance -
+      remainingReservedBudgets -
+      totalRecurring -
+      minimumSafeBuffer;
 
-    // 7. Compute Budget Health
+    // 9. Compute Budget Health
     const spentRatio = totalBudgeted > 0 ? monthlyExpenses / totalBudgeted : 0;
     const budgetHealth =
       totalBudgeted > 0
         ? Math.max(0, Math.min(100, Math.round((1 - spentRatio) * 100)))
         : 100;
 
-    // 8. Compute Payday Metrics
+    // 10. Compute Payday Metrics
     const { daysUntilPayday, paydayProgress, nextPaydayDate } =
       this.calculatePaydayMetrics(now, paydayDay);
 
-    // 9. Fetch Recent Transactions
-    const { data: recentRaw } = await this.getClient()
-      .from('transactions')
-      .select('*, categories(name, icon), accounts(name)')
-      .order('date', { ascending: false })
-      .limit(5);
+    // 11. Fetch Recent Transactions
+    const recentTransactions = await this.transactionsRepository.getAll({
+      limit: 5,
+    });
 
-    const recentTransactions = (recentRaw as any[]) || [];
+    // 12. Calculate Symmetrical Who-Owes-Who Debt from Allocations & Settlements
+    let expenseContributionBalanceMinor = 0;
 
-    // 10. Generate AI Insights
+    for (const tx of transactions) {
+      if (tx.type !== 'expense') continue;
+
+      const txAllocations = allocations.filter(
+        (a) => a.transaction_id === tx.id,
+      );
+      const partnerAlloc =
+        txAllocations.find((a) => a.user_id === partnerId)?.amount_minor || 0;
+      const myAlloc =
+        txAllocations.find((a) => a.user_id === currentUserId)?.amount_minor ||
+        0;
+
+      const payerId = tx.paid_by_id;
+
+      if (payerId === currentUserId) {
+        // I personally funded this. Partner owes me their allocated amount.
+        expenseContributionBalanceMinor += Number(partnerAlloc);
+      } else if (partnerId && payerId === partnerId) {
+        // Partner funded this. I owe partner my allocated amount.
+        expenseContributionBalanceMinor -= Number(myAlloc);
+      }
+    }
+
+    // Query Settlements in canonical settlements table
+    const settlements =
+      (await this.transactionsRepository.fetchSettlements()) as unknown as SettlementItem[];
+
+    const settlementsPaidByMeMinor = settlements
+      .filter(
+        (s) => s.from_user_id === currentUserId && s.to_user_id === partnerId,
+      )
+      .reduce((sum, s) => sum + Number(s.amount_minor), 0);
+
+    const settlementsPaidByPartnerMinor = settlements
+      .filter(
+        (s) => s.from_user_id === partnerId && s.to_user_id === currentUserId,
+      )
+      .reduce((sum, s) => sum + Number(s.amount_minor), 0);
+
+    const netOwedToMeMinor =
+      expenseContributionBalanceMinor +
+      settlementsPaidByMeMinor -
+      settlementsPaidByPartnerMinor;
+    const netOwedToMe = netOwedToMeMinor / 100;
+
+    const partnerDebt = {
+      netOwedToMe,
+      partnerName,
+    };
+
+    // 13. Generate AI Insights
     const insights: string[] = [];
     const pageInsights: Record<string, string> = {
       accounts:
@@ -347,6 +514,7 @@ ${formattedBills}
       pageInsights,
       upcomingBills,
       recentTransactions,
+      partnerDebt,
     };
   }
 

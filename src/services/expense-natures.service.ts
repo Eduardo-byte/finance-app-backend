@@ -17,4 +17,16 @@ export class ExpenseNaturesService {
   ): Promise<Record<string, unknown>> {
     return this.expenseNaturesRepository.create(body, userId);
   }
+
+  async update(
+    id: string,
+    body: Record<string, unknown>,
+    userId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.expenseNaturesRepository.update(id, body, userId);
+  }
+
+  async delete(id: string, userId: string): Promise<{ success: boolean }> {
+    return this.expenseNaturesRepository.delete(id, userId);
+  }
 }
