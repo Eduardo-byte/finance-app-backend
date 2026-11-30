@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
+import { getUtcMonthBounds } from 'src/utils/date.util';
 
 interface TransactionAllocation {
   transaction_id: string;
@@ -63,11 +64,10 @@ export class TransactionsRepository {
       .select('*, categories(name, icon), accounts(name)');
 
     if (options?.month && options?.year) {
-      const parsedYear = parseInt(options.year);
-      const parsedMonth = parseInt(options.month);
-      const startDate = new Date(parsedYear, parsedMonth - 1, 1).toISOString();
-      const endDate = new Date(parsedYear, parsedMonth, 1).toISOString();
-      query = query.gte('date', startDate).lt('date', endDate);
+      const parsedYear = parseInt(options.year, 10);
+      const parsedMonth = parseInt(options.month, 10);
+      const { startIso, endIso } = getUtcMonthBounds(parsedYear, parsedMonth);
+      query = query.gte('date', startIso).lt('date', endIso);
     }
 
     query = query.order('date', { ascending: false });

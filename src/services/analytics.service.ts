@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { UserRepository } from 'src/repositories/user.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import { getUtcMonthBounds } from 'src/utils/date.util';
 
 interface AnalyticsTransaction {
   id: string;
@@ -29,22 +30,14 @@ export class AnalyticsService {
     year?: string,
     filter?: 'my_share' | 'household' | 'combined',
   ) {
-    const activeMonth = month || (new Date().getMonth() + 1).toString();
-    const activeYear = year || new Date().getFullYear().toString();
+    const now = new Date();
+    const activeMonth = month || (now.getUTCMonth() + 1).toString();
+    const activeYear = year || now.getUTCFullYear().toString();
 
-    const startDate = new Date(
-      parseInt(activeYear),
-      parseInt(activeMonth) - 1,
-      1,
-    ).toISOString();
-    const endDate = new Date(
-      parseInt(activeYear),
-      parseInt(activeMonth),
-      1,
-    ).toISOString();
-
-    const startDateStr = startDate.split('T')[0];
-    const endDateStr = endDate.split('T')[0];
+    const { startDate: startDateStr, endDate: endDateStr } = getUtcMonthBounds(
+      parseInt(activeYear, 10),
+      parseInt(activeMonth, 10),
+    );
 
     // 1. Fetch current user
     const {

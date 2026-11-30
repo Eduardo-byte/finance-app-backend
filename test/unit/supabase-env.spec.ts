@@ -29,7 +29,7 @@ describe('Supabase Environment Key Resolution', () => {
   });
 
   describe('createSupabaseClient', () => {
-    it('prefers SUPABASE_SECRET_KEY over legacy SUPABASE_KEY', () => {
+    it('prefers SUPABASE_SECRET_KEY over legacy SUPABASE_KEY with stateless auth options', () => {
       process.env.SUPABASE_URL = 'https://example.supabase.co';
       process.env.SUPABASE_SECRET_KEY = 'dummy-secret-key';
       process.env.SUPABASE_KEY = 'dummy-legacy-key';
@@ -39,6 +39,12 @@ describe('Supabase Environment Key Resolution', () => {
       expect(createClient).toHaveBeenCalledWith(
         'https://example.supabase.co',
         'dummy-secret-key',
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        },
       );
     });
 
@@ -51,6 +57,12 @@ describe('Supabase Environment Key Resolution', () => {
       expect(createClient).toHaveBeenCalledWith(
         'https://example.supabase.co',
         'dummy-legacy-key',
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        },
       );
     });
 
@@ -87,6 +99,7 @@ describe('Supabase Environment Key Resolution', () => {
           },
           auth: {
             persistSession: false,
+            autoRefreshToken: false,
           },
         },
       );
@@ -103,14 +116,14 @@ describe('Supabase Environment Key Resolution', () => {
         'https://example.supabase.co',
         'dummy-legacy-key',
         expect.objectContaining({
-          auth: { persistSession: false },
+          auth: { persistSession: false, autoRefreshToken: false },
         }),
       );
     });
   });
 
   describe('AuthGuard', () => {
-    it('prefers SUPABASE_PUBLISHABLE_KEY when initializing auth verifier', () => {
+    it('prefers SUPABASE_PUBLISHABLE_KEY with stateless auth options', () => {
       process.env.SUPABASE_URL = 'https://example.supabase.co';
       process.env.SUPABASE_PUBLISHABLE_KEY = 'dummy-publishable-key';
       process.env.SUPABASE_SECRET_KEY = 'dummy-secret-key';
@@ -120,6 +133,12 @@ describe('Supabase Environment Key Resolution', () => {
       expect(createClient).toHaveBeenCalledWith(
         'https://example.supabase.co',
         'dummy-publishable-key',
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        },
       );
     });
 
@@ -132,6 +151,12 @@ describe('Supabase Environment Key Resolution', () => {
       expect(createClient).toHaveBeenCalledWith(
         'https://example.supabase.co',
         'dummy-secret-key',
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        },
       );
     });
   });

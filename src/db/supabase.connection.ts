@@ -8,5 +8,10 @@ export function createSupabaseClient() {
     throw new Error('Missing Supabase env variables');
   }
 
-  return createClient(url, key);
+  return createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
 }

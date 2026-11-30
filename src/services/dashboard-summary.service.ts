@@ -6,6 +6,7 @@ import { UserRepository } from 'src/repositories/user.repository';
 import { AccountsRepository } from 'src/repositories/accounts.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { BudgetsRepository } from 'src/repositories/budgets.repository';
+import { getUtcMonthBounds } from 'src/utils/date.util';
 
 interface DashboardAccount {
   id: string;
@@ -79,8 +80,8 @@ export class DashboardSummaryService {
 
   async getDashboardSummary(skipAi = false): Promise<any> {
     const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth() + 1;
+    const currentYear = now.getUTCFullYear();
+    const currentMonth = now.getUTCMonth() + 1;
 
     // 1. Fetch User and Household Profiles
     const {
@@ -103,9 +104,10 @@ export class DashboardSummaryService {
     const partnerId =
       householdMembers.find((id) => id !== currentUserId) || null;
 
-    // Get partner's display first name or email
-    let partnerName = 'Partner';
+    // Get partner's display first name or email (null when no partner is linked)
+    let partnerName: string | null = null;
     if (partnerId) {
+      partnerName = 'Partner';
       const partnerProfile =
         await this.userRepository.fetchPartnerProfile(partnerId);
       if (partnerProfile) {
@@ -157,12 +159,10 @@ export class DashboardSummaryService {
     const safeToSpendBalance = safeToSpendBalanceMinor / 100;
 
     // 4. Fetch All Transactions for current cycle & allocations
-    const firstDayOfMonth = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      1,
-    ).toISOString();
-    const firstDayOfMonthStr = firstDayOfMonth.split('T')[0];
+    const { startDate: firstDayOfMonthStr } = getUtcMonthBounds(
+      currentYear,
+      currentMonth,
+    );
 
     const transactions =
       (await this.transactionsRepository.getAll()) as unknown as DashboardTransaction[];
@@ -522,25 +522,23 @@ ${formattedBills}
     now: Date,
     paydayDay: number,
   ): { daysUntilPayday: number; paydayProgress: number; nextPaydayDate: Date } {
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayYear = now.getUTCFullYear();
+    const todayMonth = now.getUTCMonth();
+    const todayDay = now.getUTCDate();
+    const today = new Date(Date.UTC(todayYear, todayMonth, todayDay));
 
-    const getMaxDaysInMonth = (y: number, m: number) =>
-      new Date(y, m + 1, 0).getDate();
+    const getMaxDaysInMonth = (year: number, monthIndex: number) =>
+      new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
 
-    // 1. Find Next Payday
-    let nextPaydayYear = today.getFullYear();
-    let nextPaydayMonth = today.getMonth();
+    // 1. Find Next Payday (on payday itself, nextPaydayDate is today -> 0 days left)
+    let nextPaydayYear = todayYear;
+    let nextPaydayMonth = todayMonth;
     let nextTargetDay = Math.min(
       paydayDay,
       getMaxDaysInMonth(nextPaydayYear, nextPaydayMonth),
     );
-    let nextPaydayDate = new Date(
-      nextPaydayYear,
-      nextPaydayMonth,
-      nextTargetDay,
-    );
 
-    if (today.getDate() >= nextTargetDay) {
+    if (todayDay > nextTargetDay) {
       nextPaydayMonth += 1;
       if (nextPaydayMonth > 11) {
         nextPaydayMonth = 0;
@@ -550,18 +548,20 @@ ${formattedBills}
         paydayDay,
         getMaxDaysInMonth(nextPaydayYear, nextPaydayMonth),
       );
-      nextPaydayDate = new Date(nextPaydayYear, nextPaydayMonth, nextTargetDay);
     }
+    const nextPaydayDate = new Date(
+      Date.UTC(nextPaydayYear, nextPaydayMonth, nextTargetDay),
+    );
 
-    // 2. Find Previous Payday
-    let prevPaydayYear = today.getFullYear();
-    let prevPaydayMonth = today.getMonth();
+    // 2. Find Previous Payday (on payday itself, previous payday is last month's payday -> progress = 1.0)
+    let prevPaydayYear = todayYear;
+    let prevPaydayMonth = todayMonth;
     let prevTargetDay = Math.min(
       paydayDay,
       getMaxDaysInMonth(prevPaydayYear, prevPaydayMonth),
     );
 
-    if (today.getDate() < prevTargetDay) {
+    if (todayDay <= prevTargetDay) {
       prevPaydayMonth -= 1;
       if (prevPaydayMonth < 0) {
         prevPaydayMonth = 11;
@@ -573,16 +573,14 @@ ${formattedBills}
       );
     }
     const prevPaydayDate = new Date(
-      prevPaydayYear,
-      prevPaydayMonth,
-      prevTargetDay,
+      Date.UTC(prevPaydayYear, prevPaydayMonth, prevTargetDay),
     );
 
-    // 3. Calculate Differences
+    // 3. Calculate Differences (pure UTC midnight math avoids DST 23h/25h drift)
     const msInDay = 1000 * 60 * 60 * 24;
     const daysUntilPayday = Math.max(
       0,
-      Math.ceil((nextPaydayDate.getTime() - today.getTime()) / msInDay),
+      Math.round((nextPaydayDate.getTime() - today.getTime()) / msInDay),
     );
 
     const cycleTotalDays = Math.max(

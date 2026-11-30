@@ -468,3 +468,325 @@ curl -s -m 2 -w " HTTP %{http_code}\n" http://10.10.10.48:3000/
 ### Notes / Limitations
 
 - No backend restart required since NestJS is already bound to `0.0.0.0:3000`.
+
+
+
+---
+
+## 2026-11-30 — Phase 1, Milestone 1.1: Redact Logged Secrets, Stateless Supabase Clients & Remove Dead `GET /all` Route
+
+### What Was Changed
+
+- Added pure redaction helpers (`redactHeaders`, `redactPayload`, `sanitizeBodyForLog`) in `src/middleware/request-logger.middleware.ts` to mask sensitive request/response headers (`authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-auth-token`, `apikey`) and sensitive request/response payload fields (`password`, `newPassword`, `refresh_token`, `access_token`, `id_token`, `provider_token`, `secret`, `apiKey`, etc., including nested `session` tokens and inline Bearer JWTs) with `"[REDACTED]"` without mutating live request/response payloads.
+- Enforced `{ auth: { persistSession: false, autoRefreshToken: false } }` across all server-side Supabase clients: `src/db/supabase.connection.ts`, `src/db/supabase.service.ts`, and `src/auth/auth.guard.ts`.
+- Removed the broken template `GET /all` route and dead `users`-table query from `src/controllers/user.controller.ts`, `src/services/user.service.ts`, `src/repositories/user.repository.ts`, and `src/module/user.module.ts`, and updated `test/scripts/test-user.ts` to test `getHello`, `getProfile`, and `updateProfile`.
+- Added unit test suites `test/unit/request-logger.middleware.spec.ts` and `test/unit/user.controller.spec.ts`, and updated `test/unit/supabase-env.spec.ts`.
+
+### Why It Was Changed
+
+- Prevent plaintext passwords, Bearer JWTs, cookies, and refresh tokens from leaking into server stdout/Render logs.
+- Prevent `/auth/login` and `/auth/refresh` from contaminating the singleton `SUPABASE_CLIENT` session or spawning background GoTrue refresh timers across concurrent household users (Eduardo & Monica).
+- Remove a broken template endpoint (`GET /all`) that queried a non-existent `public.users` table via the service-role client.
+
+### How It Works
+
+- `RequestLoggerMiddleware` clones and redacts headers and parsed JSON request/response bodies prior to logging and truncation, while still extracting `email`/`sub` for `userId` tracing and passing unmodified payloads to NestJS handlers and clients.
+- All 3 Supabase client factories initialize with `persistSession: false` and `autoRefreshToken: false`, ensuring completely stateless per-request behavior.
+- `UserController` continues serving `GET /`, `GET /user/profile`, and `PUT /user/profile` cleanly via RLS-scoped `SupabaseService`, while `GET /all` now returns `HTTP 404`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/request-logger.middleware.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/user.controller.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/middleware/request-logger.middleware.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/db/supabase.connection.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/db/supabase.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/auth/auth.guard.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/user.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/user.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/user.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/user.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/scripts/test-user.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/supabase-env.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/request-logger.middleware.spec.ts` (7 tests covering header/payload redaction, nested JWT redaction, circular references, inline Bearer scrubbing, truncation after redaction, and zero live payload mutation).
+- Added `test/unit/user.controller.spec.ts` (2 tests verifying `GET /all` removal and delegation for `getHello`, `getProfile`, and `updateProfile`).
+- Updated `test/unit/supabase-env.spec.ts` (asserting `persistSession: false` and `autoRefreshToken: false` on `createSupabaseClient`, `SupabaseService`, and `AuthGuard`).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: Passed (10/10 suites, 60/60 tests).
+- Backend ESLint: Passed (0 errors, 0 warnings).
+- Backend Build (`nest build`): Passed (0 errors).
+- Live runtime smoke test on built `dist/main` (port `3998`): `GET /` returned `200 Hello World!`, `GET /all` returned `404`, `POST /auth/login` with dummy credentials returned `401`, `LEAKED_PASSWORD: false`, `LEAKED_BEARER_1: false`, `LEAKED_BEARER_2: false`, `HAS_REDACTED: true`.
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- Zero breaking changes; confirmed 0 references to `/all` or `getAllUsers` in `finance-app/src`. Auth and profile endpoints preserve exact request and response contracts.
+
+### How to Test This in the Frontend
+
+1. Keep your NestJS backend (`npm run start:dev`), Expo (`npx expo start --tunnel -c` or `npx expo start -c`), and optional tunnel running, and keep your NestJS terminal visible side-by-side.
+2. Open the Finance App on your physical phone (Expo Go) or Android emulator.
+3. If already signed in, open **Settings** and tap **Sign Out** so you return to the **Login** screen.
+4. Sign in on the **Login** screen with your account email and password.
+5. Verify in the **app** that **Dashboard**, **Money Hub** (**Accounts**, **Budgets**, **Categories**), and **Settings** (payday day & safe buffer profile settings) load cleanly with your real data.
+6. Verify in the **NestJS backend terminal logs** for `POST /auth/login` and subsequent `GET /dashboard/summary` / `GET /user/profile` calls:
+   - `"password":"[REDACTED]"` appears instead of your real password.
+   - `"authorization":"[REDACTED]"` appears instead of your Bearer JWT.
+   - `"access_token":"[REDACTED]"` and `"refresh_token":"[REDACTED]"` appear in the `/auth/login` response log.
+   - `userId` still shows your email for debugging traceability.
+7. Test an error state by signing out and attempting a login with an incorrect password: confirm the app displays a friendly login error alert while the backend log still masks the entered password as `"[REDACTED]"`.
+8. Test profile update (edge case): sign back in, open **Settings**, update and save your **Payday Day** or **Safe Buffer**, reload the screen, and confirm the saved value persists via `PUT /user/profile` & `GET /user/profile`.
+
+### Notes / Limitations
+
+- Legacy template files `src/mappers/user.mapper.ts`, `src/models/user.dto.ts`, and `src/exceptions/user.exception.ts` were intentionally left untouched per the no-unrelated-refactors rule and have zero active imports.
+- Ready for **Phase 1, Milestone 1.2** (`HealthModule` `/health` & `/health/db`) upon user confirmation.
+
+
+
+---
+
+## 2026-11-30 — Phase 1, Milestone 1.2: Implement `HealthModule` (`/health` & `/health/db`) Keep-Alive System
+
+### What Was Changed
+
+- Created the `HealthModule` vertical slice (`src/repositories/health.repository.ts`, `src/services/health.service.ts`, `src/controllers/health.controller.ts`, `src/module/health.module.ts`) implementing public `GET /health` and `GET /health/db` endpoints.
+- Wired `HealthModule` into `src/app.module.ts` and excluded `'health'` and `'health/*path'` (Express 5 wildcard syntax) from `RequestLoggerMiddleware` so 10–14 minute external keep-alive pings never flood server logs.
+- Documented optional `HEALTH_DB_PING_INTERVAL_MS=21600000` in `.env.example`.
+- Added comprehensive unit tests in `test/unit/health.service.spec.ts`.
+
+### Why It Was Changed
+
+- Enables a single free external uptime monitor (e.g., `cron-job.org` or `UptimeRobot` running every 10–14 minutes during daytime hours) to keep Render Free Tier awake while sending only ~3–4 tiny `head: true` Supabase queries per day so Supabase Free Tier never auto-pauses after 7 days of inactivity.
+
+### How It Works
+
+- `HealthRepository.pingDatabase()` executes a minimal read-only `select('id', { count: 'exact', head: true }).limit(1)` query on `households` using the stateless `SUPABASE_CLIENT`, returning `true`/`false` and catching any error without exposing raw DB details.
+- `HealthService.checkHealth()` (`GET /health`) triggers `pingDatabase()` at most once every 6 hours (or `HEALTH_DB_PING_INTERVAL_MS`), coalesces simultaneous in-flight probes, returns HTTP `200` `connected` / `cached` / `degraded` JSON, and never caches failures so transient DB blips retry on the next ping.
+- `HealthService.checkDatabaseHealth()` (`GET /health/db`) always runs an immediate DB readiness probe and throws `ServiceUnavailableException` (`HTTP 503`) if Supabase is unreachable.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/health.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/health.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/health.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/health.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/health.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/.env.example`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/keep_alive.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/health.service.spec.ts` (9 tests covering first-call DB ping, 6-hour throttle caching, post-interval refresh, degraded HTTP 200 retry behavior, `GET /health/db` immediate probe + HTTP 503 error, concurrent probe coalescing, custom/invalid `HEALTH_DB_PING_INTERVAL_MS` handling, `HealthRepository` error safety, and `HealthController` delegation).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: Passed (11/11 suites, 69/69 tests).
+- Backend ESLint: Passed (0 errors, 0 warnings).
+- Backend Build (`nest build`): Passed (0 errors).
+- Live smoke test on built `dist/main` (port `4099` against live Supabase Cloud):
+  - 1st `GET /health` → `200` `{"status":"ok","database":"connected","dbChecked":true,...}`
+  - 2nd `GET /health` → `200` `{"status":"ok","database":"cached","dbChecked":false,...}`
+  - `GET /health/db` → `200` `{"status":"ok","database":"connected",...}`
+  - `GET /` → `200 Hello World!`
+  - Verified `REQUEST_BEGIN_COUNT = 1` (for `GET /` only), `HEALTH_LOGGED = false`, `PATH_ERROR_OR_WARN = false`.
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- Additive public backend endpoints only; zero existing API routes or response shapes modified. Mobile app screens continue working identically.
+
+### How to Test This in the Frontend
+
+1. Keep your NestJS backend running (`npm run start:dev`) and Expo open on your physical phone (Expo Go) or Android emulator.
+2. Open your backend's `/health` URL in any browser (e.g., `http://127.0.0.1:3000/health` or `https://<your-active-tunnel-or-render-url>/health`) and confirm:
+   - First load shows `{"status":"ok","database":"connected","dbChecked":true,...}` (HTTP 200).
+   - Refreshing immediately shows `{"status":"ok","database":"cached","dbChecked":false,...}` (HTTP 200).
+   - Opening `/health/db` shows `{"status":"ok","database":"connected",...}` (HTTP 200).
+3. Check the NestJS terminal logs and confirm no `REQUEST BEGIN` banners were printed for `/health` or `/health/db`.
+4. Open the mobile Finance App on your phone/emulator, sign in (or refresh **Dashboard**), and browse **Dashboard**, **Money Hub** (**Accounts**, **Budgets**, **Categories**), and **Transactions** to confirm normal app traffic continues loading cleanly and logging normally with secret redaction intact.
+
+### Notes / Limitations
+
+- Once pushed to `main` and deployed on Render, point a free external uptime monitor (`cron-job.org` or `UptimeRobot`) at `https://<your-render-service>.onrender.com/health` every 10–14 minutes (`07:00–23:59 UTC`) per `DOCS/keep_alive.md`.
+- Ready for **Phase 1, Milestone 1.3** (UTC/BST month-boundary & payday `0`-days fix) upon confirmation.
+
+
+
+---
+
+## 2026-11-30 — Document Live `cron-job.org` Keep-Alive Setup (`DOCS/CRON_KEEP_ALIVE_SETUP.md`)
+
+### What Was Changed
+
+- Created `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/CRON_KEEP_ALIVE_SETUP.md` recording the `cron-job.org` dashboard URL (`https://console.cron-job.org/jobs`), job title (`wake-up-finance-app`), live Render endpoint (`https://your-backend.onrender.com/health`), daytime crontab (`*/14 7-23 * * *`, `Europe/London`), timeout configuration, ultra-light fallback schedule, and `curl` verification commands.
+
+### Why It Was Changed
+
+- Gives a quick permanent reference for where the keep-alive monitor is hosted and how it is configured.
+
+### How It Works
+
+- Documentation-only reference; no application code modified.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/CRON_KEEP_ALIVE_SETUP.md`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+
+### Tests Added or Updated
+
+- None required (documentation-only task).
+
+### Tests Run
+
+- Reviewed markdown formatting, URLs, and zero-secrets compliance.
+
+### Verification Result
+
+- Passed (no application code touched).
+
+### Frontend Impact
+
+- None directly on code; ensures both Render and Supabase stay warm so opening the Finance App in Expo Go / APK is instant during daytime UK hours once pushed to Render.
+
+### How to Test This in the Frontend
+
+1. Push `finance-app-backend` to `main` and wait for Render (`https://your-backend.onrender.com`) to show **Live**.
+2. Open https://console.cron-job.org/jobs → `wake-up-finance-app` → click **TEST RUN** and confirm HTTP `200` (`"status":"ok"`).
+3. Point `EXPO_PUBLIC_BACKEND_URL` in `/Users/eduardobrito/Desktop/finance-app/.env` to `https://your-backend.onrender.com`, restart Expo (`npx expo start -c`), open the app on your phone, and verify **Dashboard** loads immediately without a 40-second cold-start wait.
+
+### Notes / Limitations
+
+- Remember to push `HealthModule` (`Milestone 1.2`) to `main` before running **TEST RUN** on `cron-job.org`, otherwise Render will return `404` until redeployed.
+
+
+
+---
+
+## 2026-11-30 — Phase 1, Milestone 1.3: Fix UTC/BST Month-Boundary Bug, Payday `0`-Days Bug & Unlinked `partnerName`
+
+### What Was Changed
+
+- Added shared UTC month-boundary helper `getUtcMonthBounds(year, month)` in `src/utils/date.util.ts` returning timezone-independent `startIso`, `endIso`, `startDate`, and `endDate` strings.
+- Replaced local-timezone `new Date(year, month - 1, 1).toISOString()` month-range calculations with `getUtcMonthBounds` in `src/repositories/transactions.repository.ts`, `src/services/analytics.service.ts`, `src/services/dashboard-summary.service.ts`, and `src/services/dashboard.service.ts`.
+- Fixed `calculatePaydayMetrics` in `src/services/dashboard-summary.service.ts` to use pure UTC midnight dates (`Date.UTC`), return `daysUntilPayday = 0` and `paydayProgress = 1` on payday itself (instead of `30`/`31`), and remain immune to UK BST/DST 23h/25h transitions.
+- Fixed `partnerName` in `src/services/dashboard-summary.service.ts` to return `null` (instead of `'Partner'`) when no partner is linked in the household.
+- Expanded `test/unit/dashboard-summary.service.spec.ts` with 10 new unit tests covering payday day (`0` days left), short-month clamping (Feb 28 for payday 31), year rollovers, UK BST/DST clock changes, unlinked single-user state (`partnerName: null`), and BST month-boundary filtering across `DashboardSummaryService`, `TransactionsRepository`, and `AnalyticsService`.
+
+### Why It Was Changed
+
+- In UK BST (`UTC+1`, April–October), local-timezone `new Date(2026, 6, 1).toISOString()` produced `2026-06-30T23:00:00.000Z`, causing June 30 transactions to bleed into July and July 31 transactions to be dropped, and shifting `nextPaydayDate` back by 1 day.
+- On payday itself, `today.getDate() >= nextTargetDay` jumped straight to next month, incorrectly showing `30` or `31 days left` instead of `0 days left`.
+- Initializing `partnerName = 'Partner'` forced `DashboardScreen` to show an empty "Couple Ledger" card even when no partner was linked.
+
+### How It Works
+
+- `getUtcMonthBounds` computes exact `Date.UTC` boundaries (`YYYY-MM-01T00:00:00.000Z` to next-month `YYYY-MM-01T00:00:00.000Z`) regardless of the Node process timezone.
+- `calculatePaydayMetrics` compares UTC calendar days with `todayDay > nextTargetDay` for next payday and `todayDay <= prevTargetDay` for previous payday, yielding `daysUntilPayday = 0` and `paydayProgress = 1` on payday itself and exact day counts across DST boundaries.
+- `partnerDebt.partnerName` stays `null` unless `partnerId` exists in `household_members`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/date.util.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/transactions.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/analytics.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard-summary.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dashboard-summary.service.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Updated `test/unit/dashboard-summary.service.spec.ts` (expanded from 3 tests to 13 tests covering payday day = 0, short-month clamping, Jan/Dec rollovers, UK March/October DST boundaries, unlinked `partnerName: null`, linked `partnerName: 'Monica'`, BST July/June-30 exclusion, `TransactionsRepository.getAll`, and `AnalyticsService.getAnalytics`).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && TZ=America/Los_Angeles npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest (default TZ): Passed (11/11 suites, 79/79 tests).
+- Backend Jest (`TZ=Europe/London` / BST): Passed (11/11 suites, 79/79 tests).
+- Backend Jest (`TZ=America/Los_Angeles` / negative UTC offset): Passed (11/11 suites, 79/79 tests).
+- Backend ESLint: Passed (0 errors, 0 warnings).
+- Backend Build (`nest build`): Passed (0 errors).
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- `DashboardScreen.tsx` already types `partnerName: string | null`, hides the Couple Ledger card when `partnerName` is `null`, and renders `0 days left` with a full progress bar when `daysUntilPayday === 0` — no frontend edits required.
+
+### How to Test This in the Frontend
+
+1. Keep your NestJS backend running (`npm run start:dev` auto-reloaded with these changes) and open the Finance App on your phone (Expo Go) or Android emulator.
+2. **Test Payday `0`-Days Bug Fix:**
+   - Open **Settings**, set your **Payday Day** to **today's day of the month** (e.g., `30`), and tap **Save**.
+   - Return to **Dashboard** (pull to refresh) and confirm the **Payday countdown** shows **`0 days left`** with a **full (100%) progress bar** (instead of `30`/`31 days left`).
+   - Change **Payday Day** back to your normal payday (e.g., `25`), save, return to **Dashboard**, and confirm the countdown accurately shows the days until your next payday.
+3. **Test Month-Boundary Accuracy (BST/UTC):**
+   - Open **Transactions** and switch month selectors (e.g., July 2026 / June 2026 / current month) and **Analytics** — confirm transactions on the 1st and last day of a month stay strictly inside their own calendar month with no bleeding across months.
+4. **Test Couple Ledger Visibility:**
+   - On a linked couple account (Eduardo & Monica), confirm the **Couple Ledger** card appears on **Dashboard** showing your partner's name (`Monica`).
+   - *(Edge case)* If signed into an unlinked single account (no second household member), confirm the **Couple Ledger** card is cleanly hidden instead of showing a fake `"Partner"` card.
+
+### Notes / Limitations
+
+- Completes **Phase 1** (`Milestones 1.1–1.3`) in `../finance-app/DOCS/PRD.md`.
+- Ready for **Phase 2, Milestone 2.1** (Couples RLS & Schema Migration) upon confirmation.

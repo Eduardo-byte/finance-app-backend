@@ -29,7 +29,12 @@ export class AuthGuard implements CanActivate {
       );
     }
 
-    this.supabase = createClient(url, key);
+    this.supabase = createClient(url, key, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

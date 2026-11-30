@@ -9,6 +9,152 @@ export interface TracedRequest extends Request {
   correlationId?: string;
 }
 
+export const REDACTED_VALUE = '[REDACTED]';
+
+const SENSITIVE_HEADER_KEYS = new Set([
+  'authorization',
+  'proxy-authorization',
+  'cookie',
+  'set-cookie',
+  'x-api-key',
+  'x-auth-token',
+  'apikey',
+]);
+
+const SENSITIVE_KEY_SUBSTRINGS = [
+  'password',
+  'passwd',
+  'secret',
+  'apikey',
+  'api_key',
+  'private_key',
+  'privatekey',
+  'authorization',
+  'cookie',
+];
+
+const SENSITIVE_TOKEN_KEYS = new Set([
+  'token',
+  'accesstoken',
+  'refreshtoken',
+  'idtoken',
+  'authtoken',
+  'providertoken',
+  'providerrefreshtoken',
+  'bearertoken',
+  'sessiontoken',
+  'csrftoken',
+  'jwt',
+]);
+
+const INLINE_BEARER_JWT_REGEX =
+  /Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/gi;
+
+function isSensitiveBodyKey(key: string): boolean {
+  const lowerKey = key.toLowerCase();
+  if (SENSITIVE_KEY_SUBSTRINGS.some((part) => lowerKey.includes(part))) {
+    return true;
+  }
+  const normalizedKey = lowerKey.replace(/[-_]/g, '');
+  return SENSITIVE_TOKEN_KEYS.has(normalizedKey);
+}
+
+function scrubInlineBearerJwt(text: string): string {
+  return text.replace(INLINE_BEARER_JWT_REGEX, `Bearer ${REDACTED_VALUE}`);
+}
+
+export function redactHeaders(
+  headers: Record<string, unknown> | undefined | null,
+): Record<string, unknown> {
+  if (!headers || typeof headers !== 'object') {
+    return {};
+  }
+
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (SENSITIVE_HEADER_KEYS.has(key.toLowerCase())) {
+      sanitized[key] = REDACTED_VALUE;
+    } else {
+      sanitized[key] = value;
+    }
+  }
+  return sanitized;
+}
+
+export function redactPayload(
+  value: unknown,
+  seen = new WeakSet<object>(),
+): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    return scrubInlineBearerJwt(value);
+  }
+
+  if (typeof value !== 'object') {
+    return value;
+  }
+
+  if (value instanceof Date) {
+    return value;
+  }
+
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactPayload(item, seen));
+  }
+
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, entryValue] of Object.entries(
+    value as Record<string, unknown>,
+  )) {
+    if (isSensitiveBodyKey(key)) {
+      sanitized[key] = REDACTED_VALUE;
+    } else {
+      sanitized[key] = redactPayload(entryValue, seen);
+    }
+  }
+  return sanitized;
+}
+
+export function sanitizeBodyForLog(body: unknown, maxLength?: number): string {
+  let serialized: string;
+
+  if (body === undefined) {
+    serialized = 'undefined';
+  } else if (Buffer.isBuffer(body)) {
+    serialized = sanitizeBodyForLog(body.toString('utf8'));
+  } else if (typeof body === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(body);
+      if (parsed !== null && typeof parsed === 'object') {
+        serialized = JSON.stringify(redactPayload(parsed));
+      } else {
+        serialized = scrubInlineBearerJwt(body);
+      }
+    } catch {
+      serialized = scrubInlineBearerJwt(body);
+    }
+  } else {
+    serialized = JSON.stringify(redactPayload(body));
+  }
+
+  if (maxLength !== undefined && serialized.length > maxLength) {
+    return (
+      serialized.substring(0, maxLength) +
+      `... (truncated, total length: ${serialized.length})`
+    );
+  }
+
+  return serialized;
+}
+
 @Injectable()
 export class RequestLoggerMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction) {
@@ -44,6 +190,8 @@ export class RequestLoggerMiddleware implements NestMiddleware {
     };
 
     const logRequest = () => {
+      const safeHeaders = redactHeaders(tracedReq.headers);
+      const safeBody = sanitizeBodyForLog(tracedReq.body);
       const requestBegin = `
 ================================================= REQUEST BEGIN =================================================
 requestId    : ${requestId}
@@ -51,8 +199,8 @@ correlationId: ${correlationId}
 userId       : ${getUserInfo()}
 URI          : ${tracedReq.protocol}://${tracedReq.get('host')}${tracedReq.originalUrl}
 Method       : ${tracedReq.method}
-Headers      : ${JSON.stringify(tracedReq.headers)}
-Request body : ${JSON.stringify(tracedReq.body)}
+Headers      : ${JSON.stringify(safeHeaders)}
+Request body : ${safeBody}
 ================================================== REQUEST END ==================================================
 `;
       log.info(requestBegin);
@@ -64,14 +212,9 @@ Request body : ${JSON.stringify(tracedReq.body)}
     const oldSend = res.send;
     res.send = function (this: Response, body?: unknown): Response {
       const duration = Date.now() - startTime;
-
-      let bodyStr = typeof body === 'string' ? body : JSON.stringify(body);
       const MAX_BODY_LENGTH = 1000;
-      if (bodyStr && bodyStr.length > MAX_BODY_LENGTH) {
-        bodyStr =
-          bodyStr.substring(0, MAX_BODY_LENGTH) +
-          `... (truncated, total length: ${bodyStr.length})`;
-      }
+      const safeResponseHeaders = redactHeaders(res.getHeaders());
+      const bodyStr = sanitizeBodyForLog(body, MAX_BODY_LENGTH);
 
       const responseLog = `
 ================================================= RESPONSE BEGIN =================================================
@@ -83,7 +226,7 @@ Method       : ${tracedReq.method}
 Status code  : ${res.statusCode}
 Status text  : ${res.statusMessage || (res.statusCode === 200 ? 'OK' : '')}
 Duration     : ${duration}ms
-Headers      : ${JSON.stringify(res.getHeaders())}
+Headers      : ${JSON.stringify(safeResponseHeaders)}
 Response body: ${bodyStr}
 ================================================== RESPONSE END ==================================================
 `;

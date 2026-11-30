@@ -87,7 +87,7 @@ Follow the strict `Controller → Service → Repository` convention documented 
      ```ts
      consumer
        .apply(RequestLoggerMiddleware)
-       .exclude('health', 'health/(.*)')
+       .exclude('health', 'health/*path')
        .forRoutes('*');
      ```
 

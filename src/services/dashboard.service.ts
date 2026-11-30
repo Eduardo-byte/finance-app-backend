@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 import { buildDashboardInsightsPrompt } from './ai/prompts';
+import { getUtcMonthBounds } from 'src/utils/date.util';
 
 interface DashboardAccount {
   balance: number;
@@ -64,11 +65,10 @@ export class DashboardService {
 
   async getDashboardStats(skipAi = false): Promise<any> {
     const now = new Date();
-    const firstDayOfMonth = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      1,
-    ).toISOString();
+    const { startIso: firstDayOfMonth } = getUtcMonthBounds(
+      now.getUTCFullYear(),
+      now.getUTCMonth() + 1,
+    );
 
     // 1. Fetch Accounts
     const { data: accountsRaw, error: accountsError } = await this.getClient()

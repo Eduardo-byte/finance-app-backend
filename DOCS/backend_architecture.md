@@ -31,6 +31,7 @@ Handles incoming requests and outgoing responses.
 *   **`auth.controller.ts`**: Handles login/signup and profile retrieval.
 *   **`budgets.controller.ts`**: Manages category spending limits.
 *   **`dashboard.controller.ts`**: Aggregates data for the Home screen (exposes legacy `/dashboard/stats` and premium `/dashboard/summary` routes).
+*   **`health.controller.ts`**: Public keep-alive and readiness probes (`GET /health` with 6-hour throttled Supabase heartbeat and `GET /health/db` direct DB readiness check).
 *   **`transactions.controller.ts`**: Handles the main financial ledger.
 *   **`savings.controller.ts`**: Manages savings goals and pots.
 
@@ -39,16 +40,17 @@ Where the actual logic and calculation rules live.
 *   **`ai-chat.service.ts`**: The most complex service. Manages the agentic **ReAct Loop** (Reasoning & Action) and **Draft Interception** logic.
 *   **`dashboard-summary.service.ts`**: Computes the real-time deterministic "Safe to Spend" formula (utilizing profile settings and account filters) and maps out payday countdown and progress bar metrics.
 *   **`dashboard.service.ts`**: Computes the legacy "Safe to Spend" formula and insights.
+*   **`health.service.ts`**: Coordinates 6-hour throttled Supabase keep-alive pings (`HEALTH_DB_PING_INTERVAL_MS`), in-flight probe coalescing, and `503` readiness failures.
 *   **`analytics.service.ts`**: Aggregates totals by category and nature.
 *   **`ai/` (Subfolder)**: Contains the AI engine core (action router, prompts compiler, and providers for Gemini, OpenAI, and Ollama).
 
 #### 📁 `src/repositories/` (The Persistence Layer)
 The *only* place allowed to talk to Supabase.
-*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table).
-*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT.
+*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table; `health.repository.ts` performs minimal `head: true` Supabase liveness pings).
+*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health.repository.ts` using the stateless `SUPABASE_CLIENT` for unauthenticated health pings).
 
 #### 📁 `src/module/` (The Dependency Injector)
-Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`) tells NestJS which controllers, services, and repositories belong together.
+Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`, `health.module.ts`) tells NestJS which controllers, services, and repositories belong together.
 
 #### 📁 `src/auth/` (The Security Guard)
 *   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase (using `SUPABASE_PUBLISHABLE_KEY`, falling back to `SUPABASE_SECRET_KEY` / `SUPABASE_KEY`), and populates the `request.user` object.

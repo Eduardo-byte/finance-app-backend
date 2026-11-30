@@ -14,6 +14,7 @@ import { AiChatModule } from './module/ai-chat.module';
 import { SavingsModule } from './module/savings.module';
 import { ExpenseNaturesModule } from './module/expense-natures.module';
 import { AccountTypesModule } from './module/account-types.module';
+import { HealthModule } from './module/health.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -22,6 +23,7 @@ import { DatabaseController } from './controllers/database.controller';
     ConfigModule.forRoot({ isGlobal: true }),
     SupabaseModule,
     AuthModule,
+    HealthModule,
     UserModule,
     AccountsModule,
     TransactionsModule,
@@ -39,6 +41,9 @@ import { DatabaseController } from './controllers/database.controller';
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(RequestLoggerMiddleware).forRoutes('*');
+    consumer
+      .apply(RequestLoggerMiddleware)
+      .exclude('health', 'health/*path')
+      .forRoutes('*');
   }
 }

@@ -4,7 +4,15 @@ import { assert, YELLOW, RESET } from './utils';
 export async function run() {
   console.log(`${YELLOW}Testing UserService...${RESET}`);
   const mockUserRepo = {
-    getAll: async () => [{ id: 'user-1', email: 'user@example.com' }],
+    getProfile: async (userId: string) => ({
+      id: userId,
+      payday_day: 25,
+      minimum_safe_buffer: 500,
+    }),
+    updateProfile: async (
+      userId: string,
+      body: { payday_day?: number; minimum_safe_buffer?: number },
+    ) => ({ id: userId, ...body }),
   };
   const userService = new UserService(mockUserRepo as any);
 
@@ -12,10 +20,17 @@ export async function run() {
     userService.getHello() === 'Hello World!',
     'UserService.getHello returns "Hello World!" message',
   );
-  const allUsers = await userService.getAll();
+  const profile = await userService.getProfile('user-1');
   assert(
-    allUsers.length === 1 && allUsers[0].email === 'user@example.com',
-    'UserService.getAll resolves and returns matching rows',
+    profile.id === 'user-1' && profile.payday_day === 25,
+    'UserService.getProfile resolves and returns profile',
+  );
+  const updated = await userService.updateProfile('user-1', {
+    payday_day: 28,
+  });
+  assert(
+    updated.payday_day === 28,
+    'UserService.updateProfile updates profile settings',
   );
 }
 

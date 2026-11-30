@@ -1,5 +1,4 @@
 import { Controller, Get, UseGuards, Put, Req, Body } from '@nestjs/common';
-import { UserDto } from 'src/models/user.dto';
 import { UserService } from 'src/services/user.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Request } from 'express';
@@ -17,12 +16,6 @@ export class UserController {
   @Get()
   getHello(): string {
     return this.userService.getHello();
-  }
-
-  @UseGuards(AuthGuard)
-  @Get('/all')
-  async getAllUsers(): Promise<UserDto[]> {
-    return this.userService.getAll();
   }
 
   @UseGuards(AuthGuard)

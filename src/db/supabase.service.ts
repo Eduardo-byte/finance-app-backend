@@ -37,6 +37,7 @@ export class SupabaseService {
       },
       auth: {
         persistSession: false,
+        autoRefreshToken: false,
       },
     });
 
