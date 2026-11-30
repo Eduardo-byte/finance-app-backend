@@ -1,11 +1,11 @@
 export const AI_MODELS = {
   ollama: {
-    defaultModel: 'gemma3:1b',
+    defaultModel: 'gemma4',
   },
   gemini: {
-    defaultModel: 'gemini-2.5-flash-lite',
+    defaultModel: 'gemini-3.8-flash',
   },
   openai: {
-    defaultModel: 'gpt-4.1-nano',
+    defaultModel: 'gpt-5.4-mini-2026-03-17',
   },
 };
