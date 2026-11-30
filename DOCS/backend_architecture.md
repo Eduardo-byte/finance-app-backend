@@ -51,10 +51,11 @@ The *only* place allowed to talk to Supabase.
 Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`) tells NestJS which controllers, services, and repositories belong together.
 
 #### 📁 `src/auth/` (The Security Guard)
-*   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase, and populates the `request.user` object.
+*   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase (using `SUPABASE_PUBLISHABLE_KEY`, falling back to `SUPABASE_SECRET_KEY` / `SUPABASE_KEY`), and populates the `request.user` object.
 
 #### 📁 `src/db/` (The Database Engine)
-*   **`supabase.service.ts`**: Manages the connection to Supabase. It is **Request-Scoped**, ensuring every API call has its own isolated, secure database connection.
+*   **`supabase.connection.ts`**: Creates the server-side Supabase client (`SUPABASE_SECRET_KEY` with fallback to `SUPABASE_KEY`) used by auth and service-level operations.
+*   **`supabase.service.ts`**: Manages the connection to Supabase. It is **Request-Scoped**, initializing with `SUPABASE_PUBLISHABLE_KEY` (fallback `SUPABASE_KEY`) and the caller's `Authorization: Bearer` header so every API call enforces PostgreSQL RLS cleanly.
 
 #### 📁 `src/models/` & `src/mappers/` (The Data Translators)
 *   **Models**: Define the shape of data (DTOs) entering and leaving the API.
@@ -89,4 +90,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-07-01 (Milestone 6 Rebuild complete)*
+*Last Updated: 2026-11-30 (Live Supabase Cloud migration & publishable/secret key separation)*

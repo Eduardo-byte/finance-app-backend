@@ -21,7 +21,8 @@ export class SupabaseService {
 
     const token = authHeader.replace('Bearer ', '');
     const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_KEY;
+    const key =
+      process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_KEY;
 
     if (!url || !key) {
       throw new Error('Supabase environment variables are missing');

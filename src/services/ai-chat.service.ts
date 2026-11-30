@@ -43,9 +43,9 @@ function formatSystemContext(
   if (fetchedState.accounts.loaded) {
     context.totalBalance = fetchedState.accounts.data
       ? fetchedState.accounts.data.reduce(
-        (acc, curr) => acc + (curr.balance || 0),
-        0,
-      )
+          (acc, curr) => acc + (curr.balance || 0),
+          0,
+        )
       : 0;
     context.formattedAccounts =
       fetchedState.accounts.data
@@ -297,7 +297,7 @@ export class AiChatService {
             returnedDraftResult = {
               reply:
                 typeof agentData.reply === 'string' &&
-                  agentData.reply.length > 0
+                agentData.reply.length > 0
                   ? agentData.reply
                   : responseText,
               actionExecuted: null,
@@ -457,8 +457,8 @@ export class AiChatService {
       ]);
       const scope =
         scopeParam === 'private' ||
-          scopeParam === 'shared' ||
-          scopeParam === 'household'
+        scopeParam === 'shared' ||
+        scopeParam === 'household'
           ? scopeParam
           : 'household'; // default scope as per PRD/rules
 

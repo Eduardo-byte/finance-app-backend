@@ -15,7 +15,7 @@ VALUES (
   'authenticated',
   'authenticated',
   'primary.member@example.com',
-  crypt('Eduardo', gen_salt('bf')),
+  extensions.crypt('Eduardo', extensions.gen_salt('bf')),
   now(),
   null,
   now(),
@@ -42,7 +42,7 @@ VALUES (
   'authenticated',
   'authenticated',
   'partner.member@example.com',
-  crypt('Monica', gen_salt('bf')),
+  extensions.crypt('Monica', extensions.gen_salt('bf')),
   now(),
   null,
   now(),
@@ -55,6 +55,33 @@ VALUES (
   '',
   ''
 ) ON CONFLICT (id) DO NOTHING;
+
+-- 1b. Create matching email identities so GoTrue v2 login and password updates work cleanly
+INSERT INTO auth.identities (
+  id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at
+)
+VALUES
+  (
+    'b39b1a84-98b9-41e6-884b-8f486d5d9433',
+    'b39b1a84-98b9-41e6-884b-8f486d5d9433',
+    'b39b1a84-98b9-41e6-884b-8f486d5d9433',
+    '{"sub":"b39b1a84-98b9-41e6-884b-8f486d5d9433","email":"primary.member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
+    'email',
+    now(),
+    now(),
+    now()
+  ),
+  (
+    'f5a87f85-7e40-4877-84a1-8fe804315c0e',
+    'f5a87f85-7e40-4877-84a1-8fe804315c0e',
+    'f5a87f85-7e40-4877-84a1-8fe804315c0e',
+    '{"sub":"f5a87f85-7e40-4877-84a1-8fe804315c0e","email":"partner.member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
+    'email',
+    now(),
+    now(),
+    now()
+  )
+ON CONFLICT DO NOTHING;
 
 -- 2. Explicitly backfill profiles with names (Triggers handles most, but we ensure correctness)
 UPDATE public.profiles SET first_name = 'Eduardo', last_name = 'Brito' WHERE id = 'b39b1a84-98b9-41e6-884b-8f486d5d9433';

@@ -16,7 +16,7 @@ import {
 
 @Injectable()
 export class AiChatRepository {
-  constructor(private readonly supabaseService: SupabaseService) { }
+  constructor(private readonly supabaseService: SupabaseService) {}
 
   private getClient() {
     return this.supabaseService.getClient();
