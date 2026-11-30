@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TransactionsService } from 'src/services/transactions.service';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import { UserRepository } from 'src/repositories/user.repository';
 
 describe('TransactionsService', () => {
   let service: TransactionsService;
@@ -8,12 +9,21 @@ describe('TransactionsService', () => {
 
   const mockTransactionsRepository = {
     getAll: jest.fn(),
+    findById: jest.fn(),
+    findAccountSummaryById: jest.fn(),
+    fetchAllocations: jest.fn(),
+    replaceTransactionAllocations: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
     getRecurring: jest.fn(),
     createRecurring: jest.fn(),
     deleteRecurring: jest.fn(),
+  };
+
+  const mockUserRepository = {
+    fetchHouseholdId: jest.fn().mockResolvedValue('household-1'),
+    fetchHouseholdMembers: jest.fn().mockResolvedValue(['user-1']),
   };
 
   beforeEach(async () => {
@@ -23,6 +33,10 @@ describe('TransactionsService', () => {
         {
           provide: TransactionsRepository,
           useValue: mockTransactionsRepository,
+        },
+        {
+          provide: UserRepository,
+          useValue: mockUserRepository,
         },
       ],
     }).compile();
@@ -56,26 +70,87 @@ describe('TransactionsService', () => {
   });
 
   describe('create', () => {
-    it('should create a new transaction', async () => {
-      const body = { amount: 150 };
-      const mockResult = { id: 'tx-2', amount: 150, user_id: 'user-1' };
+    it('should create a new transaction with created_by_id, paid_by_id, and allocations', async () => {
+      const body = { account_id: 'acc-1', amount: 150, type: 'expense' };
+      const mockResult = {
+        id: 'tx-2',
+        account_id: 'acc-1',
+        amount: 150,
+        type: 'expense',
+        user_id: 'user-1',
+        created_by_id: 'user-1',
+        paid_by_id: 'user-1',
+      };
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValue({
+        id: 'acc-1',
+        user_id: 'user-1',
+        is_joint: false,
+      });
       mockTransactionsRepository.create.mockResolvedValue(mockResult);
+      mockTransactionsRepository.replaceTransactionAllocations.mockResolvedValue(
+        undefined,
+      );
 
       const result = await service.create(body, 'user-1');
-      expect(repository.create).toHaveBeenCalledWith(body, 'user-1');
-      expect(result).toEqual(mockResult);
+      expect(repository.create).toHaveBeenCalledWith(
+        {
+          account_id: 'acc-1',
+          amount: 150,
+          type: 'expense',
+          paid_by_id: 'user-1',
+          created_by_id: 'user-1',
+        },
+        'user-1',
+      );
+      expect(repository.replaceTransactionAllocations).toHaveBeenCalledWith(
+        'tx-2',
+        [{ user_id: 'user-1', amount_minor: 15000 }],
+      );
+      expect(result).toEqual({
+        ...mockResult,
+        allocations: [{ user_id: 'user-1', amount_minor: 15000 }],
+      });
     });
   });
 
   describe('update', () => {
-    it('should update a transaction', async () => {
+    it('should update a transaction and scale existing allocations when amount changes', async () => {
       const body = { amount: 200 };
-      const mockResult = { id: 'tx-1', amount: 200, user_id: 'user-1' };
+      const mockExisting = {
+        id: 'tx-1',
+        account_id: 'acc-1',
+        amount: 150,
+        amount_minor: 15000,
+        type: 'expense',
+        user_id: 'user-1',
+        paid_by_id: 'user-1',
+        created_by_id: 'user-1',
+      };
+      const mockResult = { ...mockExisting, amount: 200 };
+      mockTransactionsRepository.findById.mockResolvedValue(mockExisting);
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValue({
+        id: 'acc-1',
+        user_id: 'user-1',
+        is_joint: false,
+      });
+      mockTransactionsRepository.fetchAllocations.mockResolvedValue([
+        { transaction_id: 'tx-1', user_id: 'user-1', amount_minor: 15000 },
+      ]);
       mockTransactionsRepository.update.mockResolvedValue(mockResult);
+      mockTransactionsRepository.replaceTransactionAllocations.mockResolvedValue(
+        undefined,
+      );
 
       const result = await service.update('tx-1', body, 'user-1');
       expect(repository.update).toHaveBeenCalledWith('tx-1', body, 'user-1');
-      expect(result).toEqual(mockResult);
+      expect(repository.replaceTransactionAllocations).toHaveBeenCalledWith(
+        'tx-1',
+        [{ user_id: 'user-1', amount_minor: 20000 }],
+      );
+      expect(result).toEqual({
+        ...mockResult,
+        allocations: [{ user_id: 'user-1', amount_minor: 20000 }],
+      });
     });
   });
 

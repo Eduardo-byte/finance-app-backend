@@ -44,7 +44,7 @@ interface DashboardTransaction {
   account_id: string;
   category_id: string | null;
   amount_minor: number;
-  type: 'income' | 'expense' | 'settlement';
+  type: 'income' | 'expense' | 'refund' | 'transfer' | 'settlement';
   date: string;
   note: string | null;
   paid_by_id: string | null;
@@ -172,15 +172,21 @@ export class DashboardSummaryService {
       txIds,
     )) as unknown as TransactionAllocation[];
 
-    // 5. Compute Monthly Income & Expenses (My personal allocated shares)
-    const monthlyExpensesMinor = transactions
-      .filter((t) => t.type === 'expense' && t.date >= firstDayOfMonthStr)
+    // 5. Compute Monthly Income & Expenses (My personal allocated shares; refunds net off expenses)
+    const rawMonthlyExpensesMinor = transactions
+      .filter(
+        (t) =>
+          (t.type === 'expense' || t.type === 'refund') &&
+          t.date >= firstDayOfMonthStr,
+      )
       .reduce((sum, t) => {
         const myAlloc = allocations.find(
           (a) => a.transaction_id === t.id && a.user_id === currentUserId,
         );
-        return sum + Number(myAlloc?.amount_minor || 0);
+        const allocMinor = Number(myAlloc?.amount_minor || 0);
+        return t.type === 'refund' ? sum - allocMinor : sum + allocMinor;
       }, 0);
+    const monthlyExpensesMinor = Math.max(0, rawMonthlyExpensesMinor);
 
     const monthlyIncomeMinor = transactions
       .filter((t) => t.type === 'income' && t.date >= firstDayOfMonthStr)
@@ -210,11 +216,11 @@ export class DashboardSummaryService {
       const budgetAmountMinor = Math.round(Number(b.amount || 0) * 100);
       totalBudgetedMinor += budgetAmountMinor;
 
-      // Spent on user's allocations in this category this month
-      const categorySpentMinor = transactions
+      // Spent on user's allocations in this category this month (refunds net off category spend)
+      const rawCategorySpentMinor = transactions
         .filter(
           (t) =>
-            t.type === 'expense' &&
+            (t.type === 'expense' || t.type === 'refund') &&
             t.category_id === b.category_id &&
             t.date >= firstDayOfMonthStr,
         )
@@ -222,8 +228,10 @@ export class DashboardSummaryService {
           const myAlloc = allocations.find(
             (a) => a.transaction_id === t.id && a.user_id === currentUserId,
           );
-          return sum + Number(myAlloc?.amount_minor || 0);
+          const allocMinor = Number(myAlloc?.amount_minor || 0);
+          return t.type === 'refund' ? sum - allocMinor : sum + allocMinor;
         }, 0);
+      const categorySpentMinor = Math.max(0, rawCategorySpentMinor);
 
       const remainingBudgetMinor = Math.max(
         0,
@@ -271,7 +279,7 @@ export class DashboardSummaryService {
     let expenseContributionBalanceMinor = 0;
 
     for (const tx of transactions) {
-      if (tx.type !== 'expense') continue;
+      if (tx.type !== 'expense' && tx.type !== 'refund') continue;
 
       const txAllocations = allocations.filter(
         (a) => a.transaction_id === tx.id,
@@ -283,13 +291,14 @@ export class DashboardSummaryService {
         0;
 
       const payerId = tx.paid_by_id;
+      const direction = tx.type === 'refund' ? -1 : 1;
 
       if (payerId === currentUserId) {
-        // I personally funded this. Partner owes me their allocated amount.
-        expenseContributionBalanceMinor += Number(partnerAlloc);
+        // Expense: partner owes me their share (+); Refund received by me: nets off what partner owes me (-)
+        expenseContributionBalanceMinor += direction * Number(partnerAlloc);
       } else if (partnerId && payerId === partnerId) {
-        // Partner funded this. I owe partner my allocated amount.
-        expenseContributionBalanceMinor -= Number(myAlloc);
+        // Expense: I owe partner my share (-); Refund received by partner: nets off what I owe partner (+)
+        expenseContributionBalanceMinor -= direction * Number(myAlloc);
       }
     }
 
@@ -356,9 +365,13 @@ export class DashboardSummaryService {
               const acc = Array.isArray(accRaw) ? accRaw[0] : accRaw;
               const noteOrCat = castTx.note || cat?.name || 'Uncategorized';
               const accName = acc?.name || 'Unknown Account';
-              return `- ${
-                castTx.type === 'income' ? 'Income' : 'Expense'
-              }: £${castTx.amount} on ${castTx.date} for "${noteOrCat}" (${accName})`;
+              const typeLabel =
+                castTx.type === 'income'
+                  ? 'Income'
+                  : castTx.type === 'refund'
+                    ? 'Refund'
+                    : 'Expense';
+              return `- ${typeLabel}: £${castTx.amount} on ${castTx.date} for "${noteOrCat}" (${accName})`;
             })
             .join('\n') || 'No recent transactions';
 

@@ -1,11 +1,48 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import { UserRepository } from 'src/repositories/user.repository';
+import {
+  AllocationInput,
+  AllocationMinorRow,
+  computeTransactionAllocations,
+  resolvePaidById,
+  scaleExistingAllocations,
+  toPositiveMinorUnits,
+} from 'src/utils/transaction-splits.util';
 
 @Injectable()
 export class TransactionsService {
   constructor(
     private readonly transactionsRepository: TransactionsRepository,
+    private readonly userRepository: UserRepository,
   ) {}
+
+  private async resolvePartnerId(userId: string): Promise<string | null> {
+    const householdId = await this.userRepository.fetchHouseholdId(userId);
+    if (!householdId) return null;
+    const members =
+      await this.userRepository.fetchHouseholdMembers(householdId);
+    return members.find((memberId) => memberId !== userId) ?? null;
+  }
+
+  private stripNonColumnFields(
+    body: Record<string, unknown>,
+    stripOwnershipFields = false,
+  ): Record<string, unknown> {
+    const cleaned: Record<string, unknown> = { ...body };
+    delete cleaned.allocation_mode;
+    delete cleaned.allocations;
+    delete cleaned.id;
+    if (stripOwnershipFields) {
+      delete cleaned.user_id;
+      delete cleaned.created_by_id;
+    }
+    return cleaned;
+  }
 
   async getAll(
     month?: string,
@@ -18,7 +55,87 @@ export class TransactionsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
-    return this.transactionsRepository.create(body, userId);
+    const accountId =
+      typeof body.account_id === 'string' ? body.account_id.trim() : '';
+    if (!accountId) {
+      throw new BadRequestException('account_id is required.');
+    }
+
+    const account =
+      await this.transactionsRepository.findAccountSummaryById(accountId);
+    if (!account) {
+      throw new NotFoundException('Account not found or inaccessible.');
+    }
+
+    const amountMinor = toPositiveMinorUnits(body.amount);
+    const txType =
+      typeof body.type === 'string' && body.type.trim()
+        ? body.type.trim()
+        : 'expense';
+    const scope = typeof body.scope === 'string' ? body.scope : undefined;
+    const isHidden = body.is_hidden === true;
+    const partnerId = await this.resolvePartnerId(userId);
+
+    const paidById = resolvePaidById({
+      hasExplicitPaidById: 'paid_by_id' in body,
+      explicitPaidById: body.paid_by_id as string | null | undefined,
+      accountIsJoint: account.is_joint === true,
+      accountOwnerId: account.user_id,
+      currentUserId: userId,
+      partnerId,
+    });
+
+    const allocations = computeTransactionAllocations({
+      amountMinor,
+      type: txType,
+      scope,
+      isHidden,
+      allocationMode:
+        typeof body.allocation_mode === 'string'
+          ? body.allocation_mode
+          : undefined,
+      customAllocations: Array.isArray(body.allocations)
+        ? (body.allocations as AllocationInput[])
+        : undefined,
+      accountIsJoint: account.is_joint === true,
+      paidById,
+      currentUserId: userId,
+      partnerId,
+    });
+
+    const dbPayload: Record<string, unknown> = {
+      ...this.stripNonColumnFields(body),
+      account_id: accountId,
+      type: txType,
+      paid_by_id: paidById,
+      created_by_id: userId,
+    };
+
+    const createdTx = await this.transactionsRepository.create(
+      dbPayload,
+      userId,
+    );
+    const createdId = String(createdTx.id);
+
+    if (allocations.length > 0) {
+      try {
+        await this.transactionsRepository.replaceTransactionAllocations(
+          createdId,
+          allocations,
+        );
+      } catch (err) {
+        // Roll back the inserted transaction so no unallocated expense/refund is left behind
+        await this.transactionsRepository
+          .delete(createdId, userId)
+          .catch(() => undefined);
+        throw err;
+      }
+    }
+
+    return {
+      ...createdTx,
+      allocations,
+    };
   }
 
   async update(
@@ -26,7 +143,133 @@ export class TransactionsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
-    return this.transactionsRepository.update(id, body, userId);
+    const existing = await this.transactionsRepository.findById(id);
+    if (!existing) {
+      throw new NotFoundException('Transaction not found or permission denied');
+    }
+
+    const hasAllocationUpdate =
+      body.allocation_mode !== undefined || body.allocations !== undefined;
+    const hasAmountChange = body.amount !== undefined;
+    const hasTypeChange =
+      body.type !== undefined && body.type !== existing.type;
+    const hasAccountChange =
+      body.account_id !== undefined && body.account_id !== existing.account_id;
+    const hasScopeChange =
+      body.scope !== undefined || body.is_hidden !== undefined;
+    const hasExplicitPaidById = 'paid_by_id' in body;
+
+    const dbUpdatePayload = this.stripNonColumnFields(body, true);
+    const needsAllocationOrPayerSync =
+      hasAllocationUpdate ||
+      hasAmountChange ||
+      hasTypeChange ||
+      hasAccountChange ||
+      hasScopeChange ||
+      hasExplicitPaidById;
+
+    if (!needsAllocationOrPayerSync) {
+      return this.transactionsRepository.update(id, dbUpdatePayload, userId);
+    }
+
+    const targetAccountId =
+      typeof body.account_id === 'string' && body.account_id.trim()
+        ? body.account_id.trim()
+        : existing.account_id;
+
+    const account =
+      await this.transactionsRepository.findAccountSummaryById(targetAccountId);
+    if (!account) {
+      throw new NotFoundException('Account not found or inaccessible.');
+    }
+
+    const partnerId = await this.resolvePartnerId(userId);
+    const effectiveAmountMinor = hasAmountChange
+      ? toPositiveMinorUnits(body.amount)
+      : Number(
+          existing.amount_minor ?? Math.round(Number(existing.amount) * 100),
+        );
+    const effectiveType =
+      typeof body.type === 'string' && body.type.trim()
+        ? body.type.trim()
+        : existing.type;
+    const effectiveScope =
+      typeof body.scope === 'string' ? body.scope : existing.scope;
+    const effectiveIsHidden =
+      body.is_hidden !== undefined
+        ? body.is_hidden === true
+        : existing.is_hidden === true;
+
+    let effectivePaidById: string | null = existing.paid_by_id ?? null;
+    if (hasExplicitPaidById || hasAccountChange) {
+      effectivePaidById = resolvePaidById({
+        hasExplicitPaidById,
+        explicitPaidById: body.paid_by_id as string | null | undefined,
+        accountIsJoint: account.is_joint === true,
+        accountOwnerId: account.user_id,
+        currentUserId: userId,
+        partnerId,
+      });
+      dbUpdatePayload.paid_by_id = effectivePaidById;
+    }
+
+    const isPrivate = effectiveScope === 'private' || effectiveIsHidden;
+    let nextAllocations: AllocationMinorRow[] | null = null;
+
+    if (effectiveType !== 'expense' && effectiveType !== 'refund') {
+      nextAllocations = [];
+    } else if (hasAllocationUpdate || hasTypeChange || isPrivate) {
+      nextAllocations = computeTransactionAllocations({
+        amountMinor: effectiveAmountMinor,
+        type: effectiveType,
+        scope: effectiveScope,
+        isHidden: effectiveIsHidden,
+        allocationMode:
+          typeof body.allocation_mode === 'string'
+            ? body.allocation_mode
+            : undefined,
+        customAllocations: Array.isArray(body.allocations)
+          ? (body.allocations as AllocationInput[])
+          : undefined,
+        accountIsJoint: account.is_joint === true,
+        paidById: effectivePaidById,
+        currentUserId: userId,
+        partnerId,
+      });
+    } else if (hasAmountChange) {
+      const existingAllocs = await this.transactionsRepository.fetchAllocations(
+        [id],
+      );
+      const oddPennyOwnerId =
+        effectivePaidById === partnerId && partnerId ? partnerId : userId;
+      nextAllocations = scaleExistingAllocations({
+        existingAllocations: existingAllocs.map((a) => ({
+          user_id: a.user_id,
+          amount_minor: Number(a.amount_minor),
+        })),
+        newAmountMinor: effectiveAmountMinor,
+        oddPennyOwnerId,
+        fallbackUserId: existing.user_id || userId,
+      });
+    }
+
+    const updatedTx =
+      Object.keys(dbUpdatePayload).length > 0
+        ? await this.transactionsRepository.update(id, dbUpdatePayload, userId)
+        : existing;
+
+    if (nextAllocations !== null) {
+      await this.transactionsRepository.replaceTransactionAllocations(
+        id,
+        nextAllocations,
+      );
+      return {
+        ...updatedTx,
+        allocations: nextAllocations,
+      };
+    }
+
+    return updatedTx;
   }
 
   async delete(id: string, userId: string) {

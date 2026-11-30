@@ -8,7 +8,7 @@ interface AnalyticsTransaction {
   id: string;
   user_id: string;
   amount_minor: number;
-  type: 'income' | 'expense' | 'settlement';
+  type: 'income' | 'expense' | 'refund' | 'transfer' | 'settlement';
   expense_nature?: string | null;
   category_id: string | null;
   categories: {
@@ -64,8 +64,12 @@ export class AnalyticsService {
     const allocations =
       await this.transactionsRepository.fetchAllocations(txIds);
 
-    const byCategoryMap: Record<string, { value: number; color?: string }> = {};
-    const byNatureMap: Record<string, { value: number; color?: string }> = {};
+    const byCategoryMap: Record<
+      string,
+      { valueMinor: number; color?: string }
+    > = {};
+    const byNatureMap: Record<string, { valueMinor: number; color?: string }> =
+      {};
     const colors = [
       '#10b981',
       '#a855f7',
@@ -86,7 +90,8 @@ export class AnalyticsService {
     let totalExpenseMinor = 0;
 
     for (const t of transactions) {
-      if (t.type === 'settlement') continue; // Settlements do not participate in spending graphs
+      // Settlements and transfers never participate in spending or income analytics (Rule F4)
+      if (t.type === 'settlement' || t.type === 'transfer') continue;
 
       const txAllocations = allocations.filter(
         (a) => a.transaction_id === t.id,
@@ -114,21 +119,22 @@ export class AnalyticsService {
 
       if (t.type === 'income') {
         totalIncomeMinor += applicableAmountMinor;
-      } else if (t.type === 'expense') {
-        totalExpenseMinor += applicableAmountMinor;
+      } else if (t.type === 'expense' || t.type === 'refund') {
+        const sign = t.type === 'refund' ? -1 : 1;
+        totalExpenseMinor += sign * applicableAmountMinor;
 
-        // Populate breakdowns
+        // Populate breakdowns (refunds net off category & nature spending)
         const cat = t.categories;
         const catName = cat?.name || 'Uncategorized';
 
         if (!byCategoryMap[catName]) {
           byCategoryMap[catName] = {
-            value: 0,
+            valueMinor: 0,
             color: colors[colorIdx % colors.length],
           };
           colorIdx++;
         }
-        byCategoryMap[catName].value += applicableAmountMinor / 100;
+        byCategoryMap[catName].valueMinor += sign * applicableAmountMinor;
 
         const natureName = t.expense_nature || 'one-off';
         const formattedNatureName =
@@ -136,33 +142,37 @@ export class AnalyticsService {
 
         if (!byNatureMap[formattedNatureName]) {
           byNatureMap[formattedNatureName] = {
-            value: 0,
+            valueMinor: 0,
             color: colors[natureColorIdx % colors.length],
           };
           natureColorIdx++;
         }
-        byNatureMap[formattedNatureName].value += applicableAmountMinor / 100;
+        byNatureMap[formattedNatureName].valueMinor +=
+          sign * applicableAmountMinor;
       }
     }
 
     const categoryList = Object.entries(byCategoryMap)
+      .filter(([, dataItem]) => dataItem.valueMinor > 0)
       .map(([name, dataItem]) => ({
         name,
-        value: Math.round(dataItem.value * 100) / 100, // round safely to cents
+        value: Math.round(dataItem.valueMinor) / 100,
         color: dataItem.color,
       }))
       .sort((a, b) => b.value - a.value);
 
     const natureList = Object.entries(byNatureMap)
+      .filter(([, dataItem]) => dataItem.valueMinor > 0)
       .map(([name, dataItem]) => ({
         name,
-        value: Math.round(dataItem.value * 100) / 100,
+        value: Math.round(dataItem.valueMinor) / 100,
         color: dataItem.color,
       }))
       .sort((a, b) => b.value - a.value);
 
+    const clampedExpenseMinor = Math.max(0, totalExpenseMinor);
     const totalIncome = totalIncomeMinor / 100;
-    const totalExpense = totalExpenseMinor / 100;
+    const totalExpense = clampedExpenseMinor / 100;
 
     return {
       byCategory: categoryList,

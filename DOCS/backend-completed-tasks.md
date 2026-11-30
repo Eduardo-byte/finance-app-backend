@@ -975,3 +975,101 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Ready for **Phase 2, Milestone 2.3** (Atomic `TransactionsService` Partner Splits, Payer Defaults & Refunds) upon confirmation.
+
+
+
+---
+
+## 2026-11-30 — Phase 2, Milestone 2.3: Atomic `TransactionsService` Partner Splits, Payer Defaults & Refunds
+
+### What Was Changed
+
+- Created and pushed forward Supabase migration `supabase/migrations/20261130171406_refund_trigger_and_atomic_allocations_rpc.sql` (`24/24` synced on live Supabase Cloud):
+  - Updated `public.update_account_balance()` so `type IN ('income', 'refund')` credits `account_id` on `INSERT` and reverses cleanly on `UPDATE`/`DELETE`.
+  - Updated `public.verify_transaction_allocations_total()` to enforce deferred allocation sum conservation on both `'expense'` and `'refund'` (`Rule F2`).
+  - Added `public.replace_transaction_allocations(p_transaction_id uuid, p_allocations jsonb)` (`SECURITY INVOKER SET search_path = public`) so allocation replacements execute atomically inside one SQL transaction while fully enforcing caller RLS.
+- Added pure split & payer utility `src/utils/transaction-splits.util.ts` (`toPositiveMinorUnits`, `resolvePaidById`, `computeTransactionAllocations`, `scaleExistingAllocations`) supporting `'mine' | 'equal_split' | 'partner' | 'custom'` with deterministic odd-penny assignment (`Rule F2`), joint vs personal `paid_by_id` defaults (`Rule F3`), and strict rejection of partner splits on `scope = 'private'` items (`Rule F5`).
+- Upgraded `TransactionsRepository`, `TransactionsService`, and `TransactionsModule` so `POST /transactions` and `PUT /transactions` always set `created_by_id`, resolve `paid_by_id`, atomically write/replace/scale `transaction_allocations` (rolling back on error), and strip non-column split parameters before DB writes.
+- Added `type = 'refund'` netting (and `'transfer'` exclusion) in `DashboardSummaryService` (monthly expenses, per-category budget spend, and symmetric Couple Ledger debt) and `AnalyticsService` (`my_share`, `household`, and `combined`, clamping net expenses `>= 0` and dropping zero/negative chart slices).
+- Added unit tests in `test/unit/transactions-splits.spec.ts` (9 tests) and updated `test/unit/transactions.service.spec.ts`.
+
+### Why It Was Changed
+
+- Previously `POST /transactions` never created `transaction_allocations` rows or set `created_by_id`/`paid_by_id`, meaning new expenses could fail `NOT NULL` constraints or appear as `£0` in Dashboard Safe-to-Spend, Analytics `my_share`, and Couple Ledger debt.
+- Previously `update_account_balance()` treated refunds as expenses (subtracting instead of crediting), and `PUT /transactions` could not atomically replace split allocations without triggering the deferred sum constraint mid-delete.
+
+### How It Works
+
+- On `POST /transactions`: validates account access and split math first, inserts the transaction with `created_by_id` & resolved `paid_by_id` (`null` on `is_joint = true`, owner on personal accounts), and atomically writes `transaction_allocations` via `replace_transaction_allocations` (deleting the created transaction if allocation persistence fails).
+- On `PUT /transactions`: preserves allocations on metadata-only edits (`note`, `category_id`, `date`), proportionally scales existing splits when only `amount` changes, and atomically replaces splits via `replace_transaction_allocations` when `allocation_mode`, `allocations`, `type`, or `scope` change.
+- On `type = 'refund'`: credits the bank account via DB trigger and subtracts the allocated refund from monthly spend, category budgets, Couple Ledger debt, and Analytics charts instead of counting as income.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261130171406_refund_trigger_and_atomic_allocations_rpc.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/transaction-splits.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/transactions-splits.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/transactions.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/transactions.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/transactions.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard-summary.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/analytics.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/transactions.service.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/transactions-splits.spec.ts` (9 comprehensive tests covering payer defaults, `mine`/`equal_split` odd penny/`partner`/`custom`, private-split rejection, proportional amount scaling, rollback on RPC failure, metadata-only update preservation, and refund netting in Dashboard & Analytics).
+- Updated `test/unit/transactions.service.spec.ts` to match `UserRepository` injection and atomic allocation persistence.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+supabase db push --dry-run && supabase db push --yes && supabase migration list
+npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Supabase Cloud migration push & sync: `24/24` migrations synced cleanly.
+- Backend Jest: Passed (14/14 suites, 108/108 tests); ESLint: 0 errors; Build: 0 errors.
+- Live built-server HTTP smoke test (`PORT=3996` against live Supabase Cloud):
+  - `CHECK_1_ODD_PENNY_SPLIT: PASS` (`£10.01` `equal_split` → `501p` Eduardo + `500p` Monica, Couple Ledger `+£5.00`)
+  - `CHECK_2_ATOMIC_PUT_PARTNER: PASS` (`PUT` to `£20.00` `partner` atomically replaced allocations via RPC, Couple Ledger `+£20.00`)
+  - `CHECK_3_REFUND_CREDIT_AND_DEBT_NET: PASS` (`£4.00` `refund` `equal_split` credited `HSBC Main` `+£4.00` and netted Couple Ledger `-£2.00` → `+£18.00`)
+  - `CHECK_4_BALANCE_RESTORED: PASS` (cleaned up temp rows, exact balance restored)
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- Existing `TransactionForm.tsx` calls stay 100% backwards compatible and now automatically create proper `transaction_allocations` rows:
+  - Creating an expense on **Lloyds Joint Current** automatically sets `paid_by_id = null` and splits 50/50 between Eduardo & Monica (with zero personal Couple Ledger debt!).
+  - Creating an expense on **HSBC Main** automatically sets `paid_by_id = Eduardo` and 100% Eduardo allocation.
+  - Phase 6 (`Milestone 6.1`) will add the interactive Split/Payer/Refund UI controls directly onto `TransactionForm.tsx`.
+
+### How to Test This in the Frontend
+
+1. Open the Finance App on your phone (Expo Go) or Android emulator (`npm run start:dev` already auto-reloaded).
+2. **Verify Joint Account Automatic 50/50 Split:**
+   - Sign in as **Eduardo** → open **Transactions** → tap **+** → add a temporary `£10.01` expense on **Lloyds Joint Current** under **Groceries**.
+   - Open **Dashboard**: confirm **Expenses** increased by **`£5.01`** (Eduardo's deterministic odd-penny share!) while **Couple Ledger** stayed **`£0.00`** (funded from joint pool!).
+   - Open **Analytics**: switch between **My Share** (`£5.01`) and **Household / Combined** (`£10.01`) to confirm split allocations appear cleanly.
+3. **Verify Amount Edit Scaling:**
+   - Return to **Transactions**, edit that `£10.01` expense to `£20.00`, and save — confirm it saves cleanly without any database constraint error and **Dashboard** / **Analytics** update immediately (`£10.00` My Share, `£20.00` Combined).
+4. **Clean Up:** Delete the temporary test transaction and confirm **Lloyds Joint Current** balance and **Dashboard** expenses return to normal.
+
+### Notes / Limitations
+
+- Completes all of **Phase 2** (`Milestones 2.1–2.3`) in `../finance-app/DOCS/PRD.md`.
+- Ready for **Phase 3, Milestone 3.1** (Database Migration for Transfers & Settlement Account Links) upon confirmation.

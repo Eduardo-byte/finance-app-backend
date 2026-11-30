@@ -1,6 +1,28 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { getUtcMonthBounds } from 'src/utils/date.util';
+import { AllocationMinorRow } from 'src/utils/transaction-splits.util';
+
+export interface TransactionAccountSummary {
+  id: string;
+  user_id: string;
+  is_joint: boolean;
+}
+
+export interface TransactionRecord extends Record<string, unknown> {
+  id: string;
+  user_id: string;
+  account_id: string;
+  category_id: string | null;
+  amount: number;
+  amount_minor: number;
+  type: string;
+  date: string;
+  scope?: string;
+  is_hidden?: boolean;
+  paid_by_id: string | null;
+  created_by_id: string | null;
+}
 
 interface TransactionAllocation {
   transaction_id: string;
@@ -95,13 +117,58 @@ export class TransactionsRepository {
     return response.data || [];
   }
 
+  async findById(id: string): Promise<TransactionRecord | null> {
+    const response = await this.getClient()
+      .from('transactions')
+      .select(
+        'id, user_id, account_id, category_id, amount, amount_minor, type, expense_nature, date, note, scope, is_hidden, paid_by_id, created_by_id',
+      )
+      .eq('id', id)
+      .maybeSingle();
+
+    if (response.error) throw response.error;
+    return response.data || null;
+  }
+
+  async findAccountSummaryById(
+    accountId: string,
+  ): Promise<TransactionAccountSummary | null> {
+    const response = await this.getClient()
+      .from('accounts')
+      .select('id, user_id, is_joint')
+      .eq('id', accountId)
+      .maybeSingle();
+
+    if (response.error) throw response.error;
+    return response.data || null;
+  }
+
+  async replaceTransactionAllocations(
+    transactionId: string,
+    allocations: AllocationMinorRow[],
+  ): Promise<void> {
+    const { error } = await this.getClient().rpc(
+      'replace_transaction_allocations',
+      {
+        p_transaction_id: transactionId,
+        p_allocations: allocations,
+      },
+    );
+
+    if (error) throw error;
+  }
+
   async create(
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
     const response = await this.getClient()
       .from('transactions')
-      .insert({ ...body, user_id: userId })
+      .insert({
+        ...body,
+        user_id: userId,
+        created_by_id: body.created_by_id ?? userId,
+      })
       .select()
       .single();
 
