@@ -20,7 +20,7 @@ We use a strict **Controller ──► Service ──► Repository** pattern.
 ### 📁 `src/` (The Core Source)
 This is where the entire application logic lives.
 
-*   **`main.ts`**: The application's heart. It bootstraps the NestJS app, configures CORS, and starts the server on Port 3000.
+*   **`main.ts`**: The application's heart. It bootstraps the NestJS app, configures CORS, and binds on `0.0.0.0` (using `process.env.PORT ?? 3000`) for both local and cloud (Render) deployments.
 *   **`app.module.ts`**: The root configuration. It imports and coordinates every other module in the system.
 
 #### 📁 `src/controllers/` (The HTTP Gateway)
