@@ -32,6 +32,7 @@ Handles incoming requests and outgoing responses.
 *   **`budgets.controller.ts`**: Manages category spending limits.
 *   **`dashboard.controller.ts`**: Aggregates data for the Home screen (exposes legacy `/dashboard/stats` and premium `/dashboard/summary` routes).
 *   **`health.controller.ts`**: Public keep-alive and readiness probes (`GET /health` with 6-hour throttled Supabase heartbeat and `GET /health/db` direct DB readiness check).
+*   **`household.controller.ts`**: Authenticated household & partner management (`GET /household`, `POST /household/invite`, `POST /household/accept`, `POST /household/cancel`, `DELETE /household/unlink`).
 *   **`transactions.controller.ts`**: Handles the main financial ledger.
 *   **`savings.controller.ts`**: Manages savings goals and pots.
 
@@ -41,16 +42,17 @@ Where the actual logic and calculation rules live.
 *   **`dashboard-summary.service.ts`**: Computes the real-time deterministic "Safe to Spend" formula (utilizing profile settings and account filters) and maps out payday countdown and progress bar metrics.
 *   **`dashboard.service.ts`**: Computes the legacy "Safe to Spend" formula and insights.
 *   **`health.service.ts`**: Coordinates 6-hour throttled Supabase keep-alive pings (`HEALTH_DB_PING_INTERVAL_MS`), in-flight probe coalescing, and `503` readiness failures.
+*   **`household.service.ts`**: Authorizes partner invites/acceptances/cancellations/unlinks and canonically synchronizes `profile_shares`, `households`, `household_members`, and joint `account_members`.
 *   **`analytics.service.ts`**: Aggregates totals by category and nature.
 *   **`ai/` (Subfolder)**: Contains the AI engine core (action router, prompts compiler, and providers for Gemini, OpenAI, and Ollama).
 
 #### 📁 `src/repositories/` (The Persistence Layer)
 The *only* place allowed to talk to Supabase.
-*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table; `health.repository.ts` performs minimal `head: true` Supabase liveness pings).
-*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health.repository.ts` using the stateless `SUPABASE_CLIENT` for unauthenticated health pings).
+*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table; `health.repository.ts` performs minimal `head: true` Supabase liveness pings; `household.repository.ts` synchronizes household memberships and joint account shares).
+*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health.repository.ts` and `household.repository.ts` using the stateless `SUPABASE_CLIENT` for unauthenticated liveness pings and authorized household sync operations).
 
 #### 📁 `src/module/` (The Dependency Injector)
-Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`, `health.module.ts`) tells NestJS which controllers, services, and repositories belong together.
+Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`, `health.module.ts`, `household.module.ts`) tells NestJS which controllers, services, and repositories belong together.
 
 #### 📁 `src/auth/` (The Security Guard)
 *   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase (using `SUPABASE_PUBLISHABLE_KEY`, falling back to `SUPABASE_SECRET_KEY` / `SUPABASE_KEY`), and populates the `request.user` object.

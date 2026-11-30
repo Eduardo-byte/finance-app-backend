@@ -15,6 +15,7 @@ import { SavingsModule } from './module/savings.module';
 import { ExpenseNaturesModule } from './module/expense-natures.module';
 import { AccountTypesModule } from './module/account-types.module';
 import { HealthModule } from './module/health.module';
+import { HouseholdModule } from './module/household.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -24,6 +25,7 @@ import { DatabaseController } from './controllers/database.controller';
     SupabaseModule,
     AuthModule,
     HealthModule,
+    HouseholdModule,
     UserModule,
     AccountsModule,
     TransactionsModule,

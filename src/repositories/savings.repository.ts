@@ -36,13 +36,13 @@ export class SavingsRepository {
   async update(
     id: string,
     body: Record<string, unknown>,
-    userId: string,
+    userId?: string,
   ): Promise<Record<string, unknown>> {
+    void userId; // Shared saving-goal update permissions are enforced by PostgreSQL RLS
     const response = await this.getClient()
       .from('saving_goals')
       .update(body)
       .eq('id', id)
-      .eq('user_id', userId)
       .select()
       .single();
 

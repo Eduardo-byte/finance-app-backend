@@ -9,11 +9,9 @@ export class CategoriesRepository {
     return this.supabaseService.getClient();
   }
 
-  async getAll(userId: string): Promise<Record<string, unknown>[]> {
-    const response = await this.getClient()
-      .from('categories')
-      .select('*')
-      .eq('user_id', userId);
+  async getAll(userId?: string): Promise<Record<string, unknown>[]> {
+    void userId; // Own and shared partner category visibility is enforced by PostgreSQL RLS
+    const response = await this.getClient().from('categories').select('*');
 
     if (response.error) throw response.error;
     return (response.data as Record<string, unknown>[]) || [];

@@ -879,3 +879,99 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Ready for **Phase 2, Milestone 2.2** (NestJS `HouseholdModule` & unlocking overly restrictive partner repository filters) upon user confirmation.
+
+
+
+---
+
+## 2026-11-30 — Phase 2, Milestone 2.2: Implement `HouseholdModule` & Unlock Partner Repository Filters
+
+### What Was Changed
+
+- Created the `HouseholdModule` vertical slice (`Controller → Service → Repository → Module`) and registered it in `src/app.module.ts`:
+  - `src/controllers/household.controller.ts`: Auth-guarded `GET /household`, `POST /household/invite`, `POST /household/accept`, `POST /household/cancel`, and `DELETE /household/unlink`.
+  - `src/services/household.service.ts`: Enforces email validation, self-invite prevention, duplicate/conflict checks, recipient/sharer authorization, and canonical partner link/unlink synchronization (`Rule F6`).
+  - `src/repositories/household.repository.ts`: Atomically coordinates `profile_shares` (bidirectional accepted), `households` + `household_members` merge/separation (ensuring neither user is ever orphaned without a household), and `account_members` 50/50 joint sync & 100% owner restoration on unlink.
+  - `src/module/household.module.ts`: Wires `HouseholdController`, `HouseholdService`, and `HouseholdRepository`.
+- Unlocked overly restrictive `.eq('user_id', userId)` filters to rely on verified PostgreSQL RLS:
+  - `src/repositories/categories.repository.ts` (`getAll`): partners can now view shared household categories.
+  - `src/repositories/transactions.repository.ts` (`update` & `delete`): partners can edit and delete non-private transactions on joint accounts, and `delete` throws `404 NotFoundException` when RLS blocks an unauthorized delete.
+  - `src/repositories/savings.repository.ts` (`update`): partners can contribute to `is_shared = true` saving goals.
+- Added comprehensive unit test suite `test/unit/household.service.spec.ts` (15 tests).
+
+### Why It Was Changed
+
+- Replaces fragile client-side `profile_shares`-only mutations with a centralized, backend-only canonical household sync API (`Rule 8` & `Rule F6`), preventing half-linked states across `profile_shares`, `households`, `household_members`, and `account_members`.
+- Removes stale `.eq('user_id', userId)` clauses in NestJS repositories that were blocking valid partner reads/writes already permitted by verified PostgreSQL RLS policies.
+
+### How It Works
+
+- `GET /household` resolves the authenticated user's canonical household ID, linked partner profile (`id`, `email`, `firstName`, `lastName`, `displayName`), and enriched pending `incomingInvites` / `sentInvites`.
+- `POST /household/accept` updates `profile_shares` symmetrically, merges `household_members` into a single canonical household (cleaning up empty single-user households), and syncs 50/50 `joint_owner` memberships on both partners' `is_joint = true` accounts.
+- `DELETE /household/unlink` removes all shares between the pair, separates them into two personal households, detaches cross-partner `account_members` rows, and restores 100% ownership on each partner's accounts.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/household.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/household.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/household.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/household.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/household.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/categories.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/transactions.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/savings.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/household.service.spec.ts` (15 tests covering `getHouseholdStatus`, `invitePartner`, `acceptInvite`, `cancelInvite`, `unlinkPartner`, `HouseholdController` routing, and unlocked RLS repository filters on `CategoriesRepository`, `TransactionsRepository`, and `SavingsRepository`).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: Passed (13/13 suites, 99/99 tests).
+- Backend ESLint: Passed (0 errors, 0 warnings); Build (`nest build`): Passed (0 errors).
+- Live HTTP smoke test on built `dist/main` (port `3997`) against live Supabase Cloud:
+  - `GET /household` as Eduardo → `200` (`partner: Monica`, same `householdId` as Monica)
+  - `GET /household` as Monica → `200` (`partner: Eduardo`)
+  - `GET /categories` as Monica → `200` (now returns Eduardo's shared `Groceries` & `Dining Out` categories)
+  - `PUT /transactions` & `DELETE /transactions` as Monica on Eduardo's shared `Lloyds Joint Current` transaction → `200` (and `404` on non-existent/blocked ID)
+  - `PUT /savings` as Monica on Eduardo's `is_shared = true` saving goal → `200` (cleaned up afterward)
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- Existing mobile routes (`GET /categories`, `PUT`/`DELETE /transactions`, `PUT /savings`) keep identical shapes while immediately unlocking shared partner categories, joint transaction editing/deletion, and shared saving goal contributions in **Money Hub** and **Transactions**.
+- `SettingsScreen.tsx` continues functioning unchanged until wired to `src/services/household.ts` in Phase 5, Milestone 5.2.
+
+### How to Test This in the Frontend
+
+1. Keep your NestJS backend (`npm run start:dev`) running and open the Finance App in Expo Go or the Android emulator.
+2. **Verify Shared Partner Categories:** Sign in as **Monica** → open **Money Hub → Categories & Types** (and tap **+** in **Transactions** to check the Category picker) — confirm **Groceries** and **Dining Out** (created by Eduardo) now appear cleanly!
+3. **Verify Joint-Account Transaction Co-Editing & Deletion:**
+   - Sign in as **Eduardo** → open **Transactions** → add a temporary `£2.00` **Shared** expense on **Lloyds Joint Current** (note: `Joint Co-Edit Test`).
+   - Switch to **Monica** (via **Settings → Sign Out**) → open **Transactions**, tap `Joint Co-Edit Test`, edit its note, save, and confirm it updates cleanly; then delete it and confirm deletion succeeds with **Lloyds Joint Current** balance restored.
+4. **Verify Shared Saving Goal Contribution:**
+   - As **Eduardo**, open **Money Hub → Savings**, create a temporary **Shared** goal (e.g., `Test Holiday`, target `£500`, current `£100`).
+   - Switch to **Monica**, open **Money Hub → Savings**, add a contribution (e.g., update to `£150`), and confirm it saves cleanly without a permission error. Then sign back in as Eduardo and delete the temporary goal.
+
+### Notes / Limitations
+
+- Ready for **Phase 2, Milestone 2.3** (Atomic `TransactionsService` Partner Splits, Payer Defaults & Refunds) upon confirmation.

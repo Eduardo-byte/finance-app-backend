@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { getUtcMonthBounds } from 'src/utils/date.util';
 
@@ -112,13 +112,13 @@ export class TransactionsRepository {
   async update(
     id: string,
     body: Record<string, unknown>,
-    userId: string,
+    userId?: string,
   ): Promise<Record<string, unknown>> {
+    void userId; // Partner joint-account update permissions are enforced by PostgreSQL RLS
     const response = await this.getClient()
       .from('transactions')
       .update(body)
       .eq('id', id)
-      .eq('user_id', userId)
       .select()
       .single();
 
@@ -126,14 +126,18 @@ export class TransactionsRepository {
     return response.data as Record<string, unknown>;
   }
 
-  async delete(id: string, userId: string): Promise<{ success: boolean }> {
-    const { error } = await this.getClient()
+  async delete(id: string, userId?: string): Promise<{ success: boolean }> {
+    void userId; // Partner joint-account delete permissions are enforced by PostgreSQL RLS
+    const { data, error } = await this.getClient()
       .from('transactions')
       .delete()
       .eq('id', id)
-      .eq('user_id', userId);
+      .select('id');
 
     if (error) throw error;
+    if (!data || data.length === 0) {
+      throw new NotFoundException('Transaction not found or permission denied');
+    }
     return { success: true };
   }
 
