@@ -74,6 +74,7 @@ This folder contains the "DNA" of your database. Each `.sql` file is a versioned
 *   **`transaction_triggers.sql`**: Logic for automatic balance updates.
 *   **`saving_goals.sql`**: Schema for savings pots.
 *   **`fix_sync_transaction_hidden_and_scope.sql`**: The logic for your privacy shield.
+*   **`20261130164739_couples_rls_and_household_signup_fixes.sql`**: Enforces the strict `scope = 'private'` RLS shield on `transactions` & `transaction_allocations`, enables partner split allocation writes via non-recursive `SECURITY DEFINER` helpers, fixes `account_types` partner `SELECT`, and auto-provisions personal households in `handle_new_user()`.
 
 ---
 

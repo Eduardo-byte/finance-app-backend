@@ -90,6 +90,14 @@ UPDATE public.profiles SET first_name = 'Monica', last_name = 'Santos' WHERE id 
 -- 3. Create Canonical Household unit and memberships
 INSERT INTO public.households (id) VALUES ('554fc2dc-3b4f-4a50-abb6-f5b290d83ac8') ON CONFLICT DO NOTHING;
 
+-- Remove any auto-provisioned single-user household memberships created by handle_new_user() during fresh reset
+DELETE FROM public.household_members
+WHERE user_id IN (
+  'b39b1a84-98b9-41e6-884b-8f486d5d9433',
+  'f5a87f85-7e40-4877-84a1-8fe804315c0e'
+)
+AND household_id <> '554fc2dc-3b4f-4a50-abb6-f5b290d83ac8';
+
 INSERT INTO public.household_members (household_id, user_id, role)
 VALUES 
   ('554fc2dc-3b4f-4a50-abb6-f5b290d83ac8', 'b39b1a84-98b9-41e6-884b-8f486d5d9433', 'member'),

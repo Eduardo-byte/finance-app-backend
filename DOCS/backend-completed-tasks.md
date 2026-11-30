@@ -790,3 +790,92 @@ npx tsc --noEmit && npm test && npm run lint
 
 - Completes **Phase 1** (`Milestones 1.1–1.3`) in `../finance-app/DOCS/PRD.md`.
 - Ready for **Phase 2, Milestone 2.1** (Couples RLS & Schema Migration) upon confirmation.
+
+
+
+---
+
+## 2026-11-30 — Phase 2, Milestone 2.1: Couples RLS & Household Signup Migration
+
+### What Was Changed
+
+- Created and pushed forward Supabase migration `supabase/migrations/20261130164739_couples_rls_and_household_signup_fixes.sql` to live Supabase Cloud (`your-supabase-project-ref`):
+  - Added 4 non-recursive `SECURITY DEFINER SET search_path = public` helper functions: `get_household_member_ids`, `user_has_transaction_allocation`, `is_transaction_visible_to_user`, and `can_manage_transaction_allocations`.
+  - Dropped the stale legacy `public.transactions` `SELECT` policy (`"Users can view transactions if they have access to the account"`) that bypassed `account_members` and `scope`, and replaced `public.transactions` `SELECT`/`INSERT`/`UPDATE`/`DELETE` policies to strictly enforce `user_id = auth.uid() OR (is_hidden = false AND scope <> 'private' ...)` including on joint accounts.
+  - Replaced `public.transaction_allocations` RLS policies with explicit `SELECT`, `INSERT`, `UPDATE`, and `DELETE` rules so authenticated household members can write partner split allocations on accessible transactions while blocking reads of private-transaction allocations and blocking allocations outside the household.
+  - Fixed `public.account_types` partner `SELECT` policy to match `user_id IN (SELECT public.get_household_member_ids(auth.uid()))` instead of comparing `user_id` against `household_id`.
+  - Updated `public.handle_new_user()` to automatically provision a personal `public.households` + `public.household_members` row on signup (plus idempotent backfill for existing profiles).
+- Updated `supabase/seed.sql` to clean up auto-provisioned single-user household rows for seeded accounts before assigning the canonical couple household on future `supabase db reset` runs.
+- Added unit test suite `test/unit/couples-rls-migration.spec.ts`.
+
+### Why It Was Changed
+
+- Closed two privacy holes where a partner could view `scope = 'private'` transactions on joint accounts or see private transaction allocations.
+- Unlocked RLS write permissions needed for Milestone 2.3 (50/50, custom, and partner expense split allocations) without introducing PostgreSQL `42P17` circular RLS recursion.
+- Fixed partner visibility of custom account types and ensured new signups always receive a canonical household row.
+
+### How It Works
+
+- `SECURITY DEFINER` helpers break the circular dependency between `public.transactions` and `public.transaction_allocations` while keeping RLS strictly enforced for every user JWT.
+- Every partner `SELECT` on `transactions` and `transaction_allocations` enforces `is_hidden = false AND scope <> 'private'`, while owners retain full access to their own private records.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261130164739_couples_rls_and_household_signup_fixes.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/couples-rls-migration.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/seed.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/couples-rls-migration.spec.ts` (5 tests asserting helper definitions, locked `search_path`, legacy leak removal, `scope <> 'private'` shield, partner allocation write policies, `account_types` fix, and `handle_new_user()` household provisioning).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+supabase db push --dry-run && supabase db push --yes && supabase migration list
+npm test && npm run lint && npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Supabase Cloud migration push & sync: `23/23` migrations synced cleanly.
+- Live non-destructive RLS verification with Eduardo & Monica's real RLS JWTs:
+  - `CHECK_1_ZERO_RECURSION: PASS`
+  - `CHECK_2_PRIVATE_SHIELD_ON_JOINT: PASS` (private joint tx & its allocation invisible and undeletable by partner)
+  - `CHECK_3_PARTNER_SPLIT_ALLOCATIONS_RLS: PASS` (50/50 Eduardo + Monica allocation insert succeeded under Eduardo's RLS JWT and visible to Monica)
+  - `CHECK_4_ACCOUNT_TYPES_PARTNER_SELECT: PASS` (partner custom account type visible via RLS)
+  - `CHECK_5_BALANCES_RESTORED: PASS` (all temporary test rows deleted, balances restored identically)
+- Backend Jest: Passed (12/12 suites, 84/84 tests); ESLint: 0 errors; Build: 0 errors.
+- Frontend TypeScript, Jest (6/6 suites, 19/19 tests), and Expo ESLint: Passed (0 errors).
+
+### Frontend Impact
+
+- Zero breaking changes; partner custom account types are now readable via RLS in **Money Hub → Categories & Types**, and `scope = 'private'` transactions on joint accounts are strictly hidden from partners in **Transactions**, **Dashboard**, and **Analytics**.
+
+### How to Test This in the Frontend
+
+1. Sign in as **Eduardo** in the Finance App (Expo Go or Android emulator).
+2. **Verify `scope = 'private'` Shield on a Joint Account:**
+   - Open **Transactions** → tap **+** → create a small test expense (e.g., `£1.00`, note `Private Joint Test`) on **Lloyds Joint Current** with **Private** scope enabled.
+   - Confirm it appears in Eduardo's **Transactions** list.
+   - Sign out via **Settings**, sign in as **Monica**, open **Transactions** and **Dashboard**, and confirm `Private Joint Test` is **completely hidden** from Monica.
+3. **Verify Custom Account Type Partner Visibility:**
+   - While signed in as **Eduardo**, open **Money Hub** → **Categories & Types** → add a temporary custom account type (e.g., `Holiday Pot`).
+   - Switch to **Monica** and open **Money Hub** → **Categories & Types** (or create-account type selector) and confirm Monica can now see Eduardo's custom account type cleanly with no errors.
+4. **Clean Up:** Sign back in as **Eduardo**, delete the `£1.00` test transaction and temporary custom account type, and confirm **Lloyds Joint Current** balance restores cleanly.
+
+### Notes / Limitations
+
+- Ready for **Phase 2, Milestone 2.2** (NestJS `HouseholdModule` & unlocking overly restrictive partner repository filters) upon user confirmation.
