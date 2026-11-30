@@ -73,3 +73,76 @@ npm test && npm run lint && npm run build
 
 - `supabase/config.toml` was not pushed to remote so live Auth Site URLs remain intact.
 - If you want newly signed-up accounts to skip email verification, toggle **Confirm email** off in Supabase Dashboard → Authentication → Providers → Email.
+
+
+---
+
+## 2026-11-30 — Fix Render Deployment Start Entry Point (`MODULE_NOT_FOUND`)
+
+### What Was Changed
+
+- Updated `package.json` scripts so both `"start"` and `"start:prod"` execute `"node dist/main"`, matching the compiled entry point emitted by `nest build`.
+- Updated `tsconfig.build.json` with `"rootDir": "./src"` and `"incremental": false` so `nest build` (with `deleteOutDir: true`) deterministically emits `dist/main.js` on every fresh or cached build without getting tripped by stale `.tsbuildinfo` files.
+- Updated `src/main.ts` to bind explicitly on `'0.0.0.0'` (`await app.listen(process.env.PORT ?? 3000, '0.0.0.0')`) per Render Node.js deployment requirements.
+- Updated `DOCS/backend_architecture.md` to document the `0.0.0.0` host binding.
+
+### Why It Was Changed
+
+- Render builds succeeded (`nest build`), but failed on boot with `Error: Cannot find module '/opt/render/project/src/src/main'` because `start` pointed to `node src/main` (and locally `node dist/src/main`) instead of the actual compiled file `dist/main.js`.
+- Setting `"incremental": false` in `tsconfig.build.json` also prevents a silent empty-`dist/` bug when `nest-cli.json`'s `deleteOutDir: true` clears `dist/` while a stale root `tsconfig.build.tsbuildinfo` remains cached.
+
+### How It Works
+
+- `npm run build` (`nest build`) always emits `dist/main.js` cleanly with all `src/*` aliases rewritten to relative CommonJS requires.
+- Both `npm run start` and `npm run start:prod` execute `node dist/main`, binding HTTP on `0.0.0.0:${PORT ?? 3000}` and serving `GET /` (`HTTP 200`) for Render health checks.
+
+### Files Created
+
+- None
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/package.json`
+- `/Users/eduardobrito/Desktop/finance-app-backend/tsconfig.build.json`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/main.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+
+### Tests Added or Updated
+
+- None required (build/start configuration and bind host fix; verified via repeat build, production boot HTTP 200 smoke test, and full existing unit test suite).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm run build && npm run build && test -f dist/main.js
+PORT=3999 npm run start # verified GET http://127.0.0.1:3999/ -> HTTP 200 ("Hello World!")
+npm test && npm run lint
+```
+
+### Verification Result
+
+- Repeat `npm run build` cleanly emitted `dist/main.js` on consecutive runs.
+- `PORT=3999 npm run start` booted cleanly (`Nest application successfully started`) and responded `HTTP 200: Hello World!` on `GET /`.
+- `npm test`: Passed (8/8 suites, 51/51 tests).
+- `npm run lint`: Passed (0 errors).
+
+### Frontend Impact
+
+- No frontend code changes required; once this commit is pushed and live on Render, setting `EXPO_PUBLIC_BACKEND_URL` in the frontend `.env` / `eas.json` to the Render service URL lets the mobile app connect directly to the live cloud backend.
+
+### How to Test This in the Frontend
+
+1. Commit and push these backend changes to `main` on GitHub and wait for Render to show **Live** (`Nest application successfully started` in Render logs).
+2. Open your Render backend URL in a browser (e.g., `https://<your-render-service>.onrender.com/`) and confirm it displays `Hello World!` (`HTTP 200`).
+3. Point the frontend (`finance-app/.env` or `eas.json`) `EXPO_PUBLIC_BACKEND_URL` to your Render HTTPS URL and restart Expo with cache cleared (`npx expo start -c`).
+4. Open the Finance App on your device or simulator, sign in on the **Login** screen, and confirm the **Dashboard** and **Money Hub** load live accounts, budgets, and categories from Supabase through the Render backend.
+5. Test an error/edge case by attempting to log in with an incorrect password and verifying the app surfaces an authentication error cleanly without crashing.
+
+### Notes / Limitations
+
+- You must commit and push these changes to `main` to trigger a new Render deployment.
+- Ensure your Render **Environment** tab contains `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `SUPABASE_KEY`, `SUPABASE_JWKS_URL`, `GEMINI_API_KEY` / `OPENAI_API_KEY`, and `FRONTEND_URL`.
