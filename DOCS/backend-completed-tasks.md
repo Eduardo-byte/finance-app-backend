@@ -1460,3 +1460,84 @@ npm run build
 ### Notes / Limitations
 
 - UI controls for selecting `Weekend Adjustment` (`None | Previous Working Day | Next Working Day`), `Reporting Cycle Mode` (`Payday | Calendar`), and managing multiple **Income Sources** will be added in **Phase 10.2** & **Phase 11.1**.
+
+
+---
+
+## 2026-12-01 — Phase 4, Milestone 4.2: Shared Budgets & Temporary Holiday Monthly Budget Overrides (`temporary_budget_plans`)
+
+### What Was Changed
+
+- Created forward migration `supabase/migrations/20261201163500_shared_budgets_and_temporary_budget_plans.sql` (applied live on Supabase Cloud `your-supabase-project-ref`):
+  - Extended `public.budgets` with `is_shared BOOLEAN NOT NULL DEFAULT false` and `expense_kind TEXT NOT NULL DEFAULT 'variable' CHECK (expense_kind IN ('fixed', 'variable'))`, replacing the legacy owner-only RLS policy with household shared-budget SELECT/UPDATE RLS while keeping personal budgets private and deletes owner-only.
+  - Created `public.temporary_budget_plans` and `public.temporary_budget_items` with non-recursive `SECURITY DEFINER` RLS helper `public.can_access_temporary_budget_plan()` and strict date/amount CHECK constraints.
+- Upgraded `BudgetsModule` (`src/repositories/budgets.repository.ts`, `src/services/budgets.service.ts`, `src/controllers/budgets.controller.ts`):
+  - Removed redundant `.eq('user_id', userId)` filters on `getAll` / `update` so PostgreSQL RLS governs shared partner budgets, added optional `?month=&year=` filtering, validated `is_shared` & `expense_kind`, and extended `fetchActiveBudgets()` for Milestone 4.3 Safe-to-Spend v2.
+- Built deterministic integer-pence holiday affordability engine `src/utils/temporary-budget.util.ts` (`calculateTemporaryBudgetAffordability`) and the `TemporaryBudgetsModule` vertical slice (`src/repositories/temporary-budgets.repository.ts`, `src/services/temporary-budgets.service.ts`, `src/controllers/temporary-budgets.controller.ts`, `src/module/temporary-budgets.module.ts`, registered in `src/app.module.ts`):
+  - `GET/POST/PUT/DELETE /temporary-budgets` (atomic plan + items creation with rollback on item failure, GBP decimal + minor-unit support).
+  - `GET /temporary-budgets/:id/affordability` (derives live expected income, fixed commitments without double-counting overlapping recurring categories, unreplaced standard variable budgets, temporary overrides, protected savings & safety buffer, expandable `breakdown[]`, and `standardBudgetsModified: false` per `Rule F11`).
+
+### Why It Was Changed
+
+- Allows couples to share monthly category budgets (`is_shared = true`) while keeping personal budgets private, and lets users plan abnormal/holiday months (e.g., overriding UK groceries/fuel while travelling abroad) and calculate exact affordable holiday budgets without altering standard monthly budgets (`Rule F11`).
+
+### How It Works
+
+- `calculateTemporaryBudgetAffordability()` executes strictly in integer pence (`bigint` minor units), excluding replaced standard variable categories (`replaces_standard_category = true`), subtracting fixed commitments + travel bills + temporary overrides to yield `availableBeforeSavingsAndHoliday`, then subtracting savings & safety buffer to yield `availableHolidayBudget` and `remainingHolidayHeadroom` against `holiday_expense` items.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261201163500_shared_budgets_and_temporary_budget_plans.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/temporary-budget.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/temporary-budgets.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/temporary-budgets.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/temporary-budgets.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/temporary-budgets.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/temporary-budgets.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/budgets.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/budgets.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/budgets.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/temporary-budgets.service.spec.ts` (8 tests covering SQL migration assertions, **Section 19 Exact-Penny Holiday Acceptance Checks 7 & 8** [`£1,213.27` before savings/holiday and `£613.27` available holiday budget], affordable vs over-budget holiday expenses, item rollback on failure, live derivation without double-counting, and `BudgetsService` validation).
+
+### Tests Run
+
+```bash
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP/RLS smoke checks on port 3991 against Supabase Cloud (your-supabase-project-ref)
+```
+
+### Verification Result
+
+- Backend Jest: **20/20 suites, 162/162 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud smoke checks: **4/4 PASS** (shared budget RLS private hidden / shared visible & editable by Monica, Section 19 live Holiday Affordability `£1,213.27` & `£613.27` + private plan RLS, shared holiday plan + `£98.27` headroom after `£515` planned holiday spend, and `Rule F11` confirming standard `GET /budgets` remained 100% untouched).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **6/6 suites / 19 tests passed**, `expo lint` **0 errors**.
+
+### Frontend Impact
+
+- Strictly backwards compatible: existing `GET/POST/PUT /budgets` calls continue working seamlessly on `BudgetsTab.tsx` while returning additive `is_shared` and `expense_kind` fields, and `TemporaryBudgetsModule` endpoints are ready for Phase 10, Milestone 10.4 (`BudgetsTab` Shared toggle & Holiday Override Planner).
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`) and launch the Expo Finance App signed in as **Eduardo**.
+2. Open **Money Hub → Budgets** and confirm your existing monthly category budgets (e.g., Groceries, Dining Out) load cleanly with no error banner.
+3. Tap to edit a budget amount (e.g., temporarily adjust Groceries by `£10`, save, then restore the original value) and confirm the update persists smoothly through the upgraded `PUT /budgets` endpoint.
+4. Sign in as **Monica** and open **Money Hub → Budgets** — confirm Eduardo's personal budgets (`is_shared = false`) do **not** appear in her list, while any budget marked `is_shared = true` appears cleanly in both partners' budget views.
+
+### Notes / Limitations
+
+- Dedicated UI controls for the `Shared` budget toggle, `Fixed | Variable` expense kind selector, and interactive **Holiday / Temporary Month Override Planner** will be wired into `BudgetsTab.tsx` in **Phase 10, Milestone 10.4**.
