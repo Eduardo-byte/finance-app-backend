@@ -11,9 +11,18 @@ interface PartnerProfile {
   email: string | null;
 }
 
-interface UserProfile {
+export interface UserProfile {
   payday_day: number | null;
   minimum_safe_buffer: number | null;
+  payday_weekend_adjustment?: string | null;
+  reporting_cycle_mode?: string | null;
+}
+
+export interface UpdateUserProfilePayload {
+  payday_day?: number;
+  minimum_safe_buffer?: number;
+  payday_weekend_adjustment?: string;
+  reporting_cycle_mode?: string;
 }
 
 @Injectable()
@@ -70,16 +79,18 @@ export class UserRepository {
   async fetchUserProfile(userId: string): Promise<UserProfile | null> {
     const response = await this.getClient()
       .from('profiles')
-      .select('payday_day, minimum_safe_buffer')
+      .select(
+        'payday_day, minimum_safe_buffer, payday_weekend_adjustment, reporting_cycle_mode',
+      )
       .eq('id', userId)
-      .maybeSingle();
+      .maybeSingle<UserProfile>();
 
     return response.data;
   }
 
   async updateProfile(
     userId: string,
-    body: { payday_day?: number; minimum_safe_buffer?: number },
+    body: UpdateUserProfilePayload,
   ): Promise<Record<string, unknown>> {
     const response = await this.getClient()
       .from('profiles')

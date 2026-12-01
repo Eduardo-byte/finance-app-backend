@@ -7,13 +7,27 @@ import { AccountsRepository } from 'src/repositories/accounts.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { BudgetsRepository } from 'src/repositories/budgets.repository';
 import { getUtcMonthBounds } from 'src/utils/date.util';
+import {
+  getAllocatedAccountBalanceMinor,
+  isAccountEligibleForSafeToSpend,
+} from 'src/utils/account-eligibility.util';
+import {
+  calculateFinancialCycleWindow,
+  parseUtcDate,
+  PaydayWeekendAdjustment,
+  VALID_PAYDAY_WEEKEND_ADJUSTMENTS,
+} from 'src/utils/payday-cycle.util';
 
 interface DashboardAccount {
   id: string;
   user_id: string;
   name: string;
   type: string;
+  account_purpose?: string | null;
   balance_minor: number;
+  credit_limit_minor?: number;
+  overdraft_limit_minor?: number;
+  institution?: string | null;
   included_in_safe_to_spend: boolean;
 }
 
@@ -45,6 +59,11 @@ interface DashboardTransaction {
   category_id: string | null;
   amount_minor: number;
   type: 'income' | 'expense' | 'refund' | 'transfer' | 'settlement';
+  responsibility_type?:
+    | 'personal'
+    | 'agreed_responsibility'
+    | 'reimbursable_split';
+  status?: 'pending' | 'posted';
   date: string;
   note: string | null;
   paid_by_id: string | null;
@@ -125,6 +144,11 @@ export class DashboardSummaryService {
 
     const paydayDay = profile?.payday_day ?? 1;
     const minimumSafeBuffer = Number(profile?.minimum_safe_buffer ?? 0);
+    const rawWeekendAdjustment = profile?.payday_weekend_adjustment ?? 'none';
+    const paydayWeekendAdjustment: PaydayWeekendAdjustment =
+      VALID_PAYDAY_WEEKEND_ADJUSTMENTS.has(rawWeekendAdjustment)
+        ? (rawWeekendAdjustment as PaydayWeekendAdjustment)
+        : 'none';
 
     // 3. Fetch Accounts & Memberships (Applying Snapshot Balances)
     const accounts =
@@ -134,9 +158,12 @@ export class DashboardSummaryService {
     const memberships =
       await this.accountsRepository.fetchAccountMemberships(accountIds);
 
-    // Calculate total net worth and safeToSpendBalance scaling by ownership percentage
+    // Calculate total net worth and safeToSpendBalance scaling by ownership percentage.
+    // Non-spendable purposes (emergency_fund, credit_card, investment, savings) and credit/overdraft limits
+    // are strictly excluded from Safe-to-Spend disposable cash (Rules F5 & F8).
     let totalBalanceMinor = 0;
     let safeToSpendBalanceMinor = 0;
+    let excludedNonSpendableBalanceMinor = 0;
 
     for (const acc of accounts) {
       const accountMembership = memberships.find(
@@ -145,18 +172,23 @@ export class DashboardSummaryService {
       if (!accountMembership) continue;
 
       const ownership = accountMembership.ownership_percentage ?? 100;
-      const myAllocatedBalanceMinor =
-        (Number(acc.balance_minor || 0) * ownership) / 100;
+      const myAllocatedBalanceMinor = getAllocatedAccountBalanceMinor(
+        acc.balance_minor,
+        ownership,
+      );
 
       totalBalanceMinor += myAllocatedBalanceMinor;
 
-      if (acc.included_in_safe_to_spend !== false) {
+      if (isAccountEligibleForSafeToSpend(acc)) {
         safeToSpendBalanceMinor += myAllocatedBalanceMinor;
+      } else {
+        excludedNonSpendableBalanceMinor += myAllocatedBalanceMinor;
       }
     }
 
     const totalBalance = totalBalanceMinor / 100;
     const safeToSpendBalance = safeToSpendBalanceMinor / 100;
+    const excludedNonSpendableBalance = excludedNonSpendableBalanceMinor / 100;
 
     // 4. Fetch All Transactions for current cycle & allocations
     const { startDate: firstDayOfMonthStr } = getUtcMonthBounds(
@@ -268,18 +300,20 @@ export class DashboardSummaryService {
 
     // 10. Compute Payday Metrics
     const { daysUntilPayday, paydayProgress, nextPaydayDate } =
-      this.calculatePaydayMetrics(now, paydayDay);
+      this.calculatePaydayMetrics(now, paydayDay, paydayWeekendAdjustment);
 
     // 11. Fetch Recent Transactions
     const recentTransactions = await this.transactionsRepository.getAll({
       limit: 5,
     });
 
-    // 12. Calculate Symmetrical Who-Owes-Who Debt from Allocations & Settlements
+    // 12. Calculate Symmetrical Who-Owes-Who Debt from Reimbursable Splits & Settlements (Rule F3)
+    //     Agreed household responsibilities and personal expenses accrue £0 partner debt.
     let expenseContributionBalanceMinor = 0;
 
     for (const tx of transactions) {
       if (tx.type !== 'expense' && tx.type !== 'refund') continue;
+      if (tx.responsibility_type !== 'reimbursable_split') continue;
 
       const txAllocations = allocations.filter(
         (a) => a.transaction_id === tx.id,
@@ -370,7 +404,11 @@ export class DashboardSummaryService {
                   ? 'Income'
                   : castTx.type === 'refund'
                     ? 'Refund'
-                    : 'Expense';
+                    : castTx.type === 'transfer'
+                      ? 'Transfer'
+                      : castTx.type === 'settlement'
+                        ? 'Settlement'
+                        : 'Expense';
               return `- ${typeLabel}: £${castTx.amount} on ${castTx.date} for "${noteOrCat}" (${accName})`;
             })
             .join('\n') || 'No recent transactions';
@@ -516,6 +554,7 @@ ${formattedBills}
     return {
       totalBalance,
       safeToSpendBalance,
+      excludedNonSpendableBalance,
       monthlyIncome,
       monthlyExpenses,
       safeToSpend,
@@ -534,88 +573,19 @@ ${formattedBills}
   private calculatePaydayMetrics(
     now: Date,
     paydayDay: number,
+    weekendAdjustment: PaydayWeekendAdjustment = 'none',
   ): { daysUntilPayday: number; paydayProgress: number; nextPaydayDate: Date } {
-    const todayYear = now.getUTCFullYear();
-    const todayMonth = now.getUTCMonth();
-    const todayDay = now.getUTCDate();
-    const today = new Date(Date.UTC(todayYear, todayMonth, todayDay));
-
-    const getMaxDaysInMonth = (year: number, monthIndex: number) =>
-      new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
-
-    // 1. Find Next Payday (on payday itself, nextPaydayDate is today -> 0 days left)
-    let nextPaydayYear = todayYear;
-    let nextPaydayMonth = todayMonth;
-    let nextTargetDay = Math.min(
+    const window = calculateFinancialCycleWindow({
+      now,
       paydayDay,
-      getMaxDaysInMonth(nextPaydayYear, nextPaydayMonth),
-    );
-
-    if (todayDay > nextTargetDay) {
-      nextPaydayMonth += 1;
-      if (nextPaydayMonth > 11) {
-        nextPaydayMonth = 0;
-        nextPaydayYear += 1;
-      }
-      nextTargetDay = Math.min(
-        paydayDay,
-        getMaxDaysInMonth(nextPaydayYear, nextPaydayMonth),
-      );
-    }
-    const nextPaydayDate = new Date(
-      Date.UTC(nextPaydayYear, nextPaydayMonth, nextTargetDay),
-    );
-
-    // 2. Find Previous Payday (on payday itself, previous payday is last month's payday -> progress = 1.0)
-    let prevPaydayYear = todayYear;
-    let prevPaydayMonth = todayMonth;
-    let prevTargetDay = Math.min(
-      paydayDay,
-      getMaxDaysInMonth(prevPaydayYear, prevPaydayMonth),
-    );
-
-    if (todayDay <= prevTargetDay) {
-      prevPaydayMonth -= 1;
-      if (prevPaydayMonth < 0) {
-        prevPaydayMonth = 11;
-        prevPaydayYear -= 1;
-      }
-      prevTargetDay = Math.min(
-        paydayDay,
-        getMaxDaysInMonth(prevPaydayYear, prevPaydayMonth),
-      );
-    }
-    const prevPaydayDate = new Date(
-      Date.UTC(prevPaydayYear, prevPaydayMonth, prevTargetDay),
-    );
-
-    // 3. Calculate Differences (pure UTC midnight math avoids DST 23h/25h drift)
-    const msInDay = 1000 * 60 * 60 * 24;
-    const daysUntilPayday = Math.max(
-      0,
-      Math.round((nextPaydayDate.getTime() - today.getTime()) / msInDay),
-    );
-
-    const cycleTotalDays = Math.max(
-      1,
-      Math.round(
-        (nextPaydayDate.getTime() - prevPaydayDate.getTime()) / msInDay,
-      ),
-    );
-    const cycleDaysElapsed = Math.max(
-      0,
-      Math.round((today.getTime() - prevPaydayDate.getTime()) / msInDay),
-    );
-
-    const paydayProgress = Math.max(
-      0,
-      Math.min(1.0, cycleDaysElapsed / cycleTotalDays),
-    );
+      weekendAdjustment,
+      cycleMode: 'payday',
+    });
 
     return {
-      daysUntilPayday,
-      paydayProgress,
-      nextPaydayDate,
+      daysUntilPayday: window.daysUntilPayday,
+      paydayProgress: window.paydayProgress,
+      nextPaydayDate: parseUtcDate(window.nextPaydayDate) ?? now,
     };
   }
 

@@ -19,7 +19,7 @@ export class AccountsRepository {
     const response = await this.getClient()
       .from('accounts')
       .select(
-        'id, user_id, name, type, balance_minor, included_in_safe_to_spend',
+        'id, user_id, name, type, account_purpose, balance_minor, credit_limit_minor, overdraft_limit_minor, institution, included_in_safe_to_spend, is_joint',
       );
 
     if (response.error) throw response.error;

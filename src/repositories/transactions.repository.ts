@@ -13,10 +13,16 @@ export interface TransactionRecord extends Record<string, unknown> {
   id: string;
   user_id: string;
   account_id: string;
+  transfer_to_account_id?: string | null;
+  linked_recurring_id?: string | null;
   category_id: string | null;
   amount: number;
   amount_minor: number;
   type: string;
+  responsibility_type?: string;
+  status?: string;
+  merchant_normalized?: string | null;
+  import_fingerprint?: string | null;
   date: string;
   scope?: string;
   is_hidden?: boolean;
@@ -83,7 +89,9 @@ export class TransactionsRepository {
   }): Promise<Record<string, unknown>[]> {
     let query = this.getClient()
       .from('transactions')
-      .select('*, categories(name, icon), accounts(name)');
+      .select(
+        '*, categories(name, icon), accounts!account_id(name), transfer_to_account:accounts!transfer_to_account_id(name)',
+      );
 
     if (options?.month && options?.year) {
       const parsedYear = parseInt(options.year, 10);
@@ -121,7 +129,7 @@ export class TransactionsRepository {
     const response = await this.getClient()
       .from('transactions')
       .select(
-        'id, user_id, account_id, category_id, amount, amount_minor, type, expense_nature, date, note, scope, is_hidden, paid_by_id, created_by_id',
+        'id, user_id, account_id, transfer_to_account_id, linked_recurring_id, category_id, amount, amount_minor, type, responsibility_type, status, merchant_normalized, import_fingerprint, expense_nature, date, note, scope, is_hidden, paid_by_id, created_by_id',
       )
       .eq('id', id)
       .maybeSingle();

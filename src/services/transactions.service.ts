@@ -14,12 +14,92 @@ import {
   toPositiveMinorUnits,
 } from 'src/utils/transaction-splits.util';
 
+const VALID_RESPONSIBILITY_TYPES = new Set([
+  'personal',
+  'agreed_responsibility',
+  'reimbursable_split',
+]);
+
+const VALID_TRANSACTION_STATUSES = new Set(['pending', 'posted']);
+
 @Injectable()
 export class TransactionsService {
   constructor(
     private readonly transactionsRepository: TransactionsRepository,
     private readonly userRepository: UserRepository,
   ) {}
+
+  private validateTransactionMetadata(body: Record<string, unknown>): void {
+    if (body.responsibility_type !== undefined) {
+      if (
+        typeof body.responsibility_type !== 'string' ||
+        !VALID_RESPONSIBILITY_TYPES.has(body.responsibility_type)
+      ) {
+        throw new BadRequestException(
+          'Invalid responsibility_type. Expected personal, agreed_responsibility, or reimbursable_split.',
+        );
+      }
+    }
+
+    if (body.status !== undefined) {
+      if (
+        typeof body.status !== 'string' ||
+        !VALID_TRANSACTION_STATUSES.has(body.status)
+      ) {
+        throw new BadRequestException(
+          'Invalid status. Expected pending or posted.',
+        );
+      }
+    }
+  }
+
+  private normalizeOptionalAccountId(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') {
+      throw new BadRequestException(
+        'transfer_to_account_id must be a valid account id string or null.',
+      );
+    }
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  private async validateTransferDestination(params: {
+    txType: string;
+    sourceAccountId: string;
+    transferToAccountId: string | null;
+    shouldCheckAccess: boolean;
+  }): Promise<void> {
+    const { txType, sourceAccountId, transferToAccountId, shouldCheckAccess } =
+      params;
+
+    if (txType !== 'transfer') {
+      if (transferToAccountId !== null) {
+        throw new BadRequestException(
+          'transfer_to_account_id is only allowed for transfer transactions.',
+        );
+      }
+      return;
+    }
+
+    if (transferToAccountId === null) return;
+
+    if (transferToAccountId === sourceAccountId) {
+      throw new BadRequestException('Cannot transfer to the same account.');
+    }
+
+    if (shouldCheckAccess) {
+      const destAccount =
+        await this.transactionsRepository.findAccountSummaryById(
+          transferToAccountId,
+        );
+      if (!destAccount) {
+        throw new NotFoundException(
+          'Destination account not found or inaccessible.',
+        );
+      }
+    }
+  }
 
   private async resolvePartnerId(userId: string): Promise<string | null> {
     const householdId = await this.userRepository.fetchHouseholdId(userId);
@@ -55,6 +135,8 @@ export class TransactionsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
+    this.validateTransactionMetadata(body);
+
     const accountId =
       typeof body.account_id === 'string' ? body.account_id.trim() : '';
     if (!accountId) {
@@ -72,6 +154,18 @@ export class TransactionsService {
       typeof body.type === 'string' && body.type.trim()
         ? body.type.trim()
         : 'expense';
+
+    const hasExplicitTransferDest = 'transfer_to_account_id' in body;
+    const normalizedTransferToId = this.normalizeOptionalAccountId(
+      body.transfer_to_account_id,
+    );
+    await this.validateTransferDestination({
+      txType,
+      sourceAccountId: accountId,
+      transferToAccountId: normalizedTransferToId,
+      shouldCheckAccess: normalizedTransferToId !== null,
+    });
+
     const scope = typeof body.scope === 'string' ? body.scope : undefined;
     const isHidden = body.is_hidden === true;
     const partnerId = await this.resolvePartnerId(userId);
@@ -110,6 +204,20 @@ export class TransactionsService {
       paid_by_id: paidById,
       created_by_id: userId,
     };
+    if (hasExplicitTransferDest) {
+      dbPayload.transfer_to_account_id = normalizedTransferToId;
+    }
+    if (
+      body.responsibility_type === undefined &&
+      (txType === 'expense' || txType === 'refund') &&
+      paidById !== null &&
+      allocations.some(
+        (allocation) =>
+          allocation.user_id !== paidById && allocation.amount_minor > 0,
+      )
+    ) {
+      dbPayload.responsibility_type = 'reimbursable_split';
+    }
 
     const createdTx = await this.transactionsRepository.create(
       dbPayload,
@@ -143,6 +251,8 @@ export class TransactionsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
+    this.validateTransactionMetadata(body);
+
     const existing = await this.transactionsRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Transaction not found or permission denied');
@@ -158,8 +268,51 @@ export class TransactionsService {
     const hasScopeChange =
       body.scope !== undefined || body.is_hidden !== undefined;
     const hasExplicitPaidById = 'paid_by_id' in body;
+    const hasTransferDestChange = 'transfer_to_account_id' in body;
 
     const dbUpdatePayload = this.stripNonColumnFields(body, true);
+
+    const targetAccountId =
+      typeof body.account_id === 'string' && body.account_id.trim()
+        ? body.account_id.trim()
+        : existing.account_id;
+    const effectiveType =
+      typeof body.type === 'string' && body.type.trim()
+        ? body.type.trim()
+        : existing.type;
+
+    if (hasTransferDestChange || hasTypeChange || hasAccountChange) {
+      const normalizedExplicitDest = hasTransferDestChange
+        ? this.normalizeOptionalAccountId(body.transfer_to_account_id)
+        : null;
+
+      if (effectiveType !== 'transfer') {
+        if (normalizedExplicitDest !== null) {
+          throw new BadRequestException(
+            'transfer_to_account_id is only allowed for transfer transactions.',
+          );
+        }
+        if (existing.transfer_to_account_id || hasTransferDestChange) {
+          dbUpdatePayload.transfer_to_account_id = null;
+        }
+      } else {
+        const effectiveTransferDest = hasTransferDestChange
+          ? normalizedExplicitDest
+          : (existing.transfer_to_account_id ?? null);
+
+        await this.validateTransferDestination({
+          txType: effectiveType,
+          sourceAccountId: targetAccountId,
+          transferToAccountId: effectiveTransferDest,
+          shouldCheckAccess: hasTransferDestChange || hasTypeChange,
+        });
+
+        if (hasTransferDestChange) {
+          dbUpdatePayload.transfer_to_account_id = effectiveTransferDest;
+        }
+      }
+    }
+
     const needsAllocationOrPayerSync =
       hasAllocationUpdate ||
       hasAmountChange ||
@@ -171,11 +324,6 @@ export class TransactionsService {
     if (!needsAllocationOrPayerSync) {
       return this.transactionsRepository.update(id, dbUpdatePayload, userId);
     }
-
-    const targetAccountId =
-      typeof body.account_id === 'string' && body.account_id.trim()
-        ? body.account_id.trim()
-        : existing.account_id;
 
     const account =
       await this.transactionsRepository.findAccountSummaryById(targetAccountId);
@@ -189,10 +337,6 @@ export class TransactionsService {
       : Number(
           existing.amount_minor ?? Math.round(Number(existing.amount) * 100),
         );
-    const effectiveType =
-      typeof body.type === 'string' && body.type.trim()
-        ? body.type.trim()
-        : existing.type;
     const effectiveScope =
       typeof body.scope === 'string' ? body.scope : existing.scope;
     const effectiveIsHidden =
@@ -251,6 +395,28 @@ export class TransactionsService {
         oddPennyOwnerId,
         fallbackUserId: existing.user_id || userId,
       });
+    }
+
+    if (
+      body.responsibility_type === undefined &&
+      hasAllocationUpdate &&
+      nextAllocations !== null &&
+      existing.responsibility_type !== 'agreed_responsibility'
+    ) {
+      const hasPartnerReimbursableShare =
+        (effectiveType === 'expense' || effectiveType === 'refund') &&
+        effectivePaidById !== null &&
+        nextAllocations.some(
+          (allocation) =>
+            allocation.user_id !== effectivePaidById &&
+            allocation.amount_minor > 0,
+        );
+
+      if (hasPartnerReimbursableShare) {
+        dbUpdatePayload.responsibility_type = 'reimbursable_split';
+      } else if (existing.responsibility_type === 'reimbursable_split') {
+        dbUpdatePayload.responsibility_type = 'personal';
+      }
     }
 
     const updatedTx =

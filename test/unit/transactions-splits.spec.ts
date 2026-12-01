@@ -401,6 +401,53 @@ describe('Transactions Splits, Payer Defaults & Refund Netting (Milestone 2.3)',
         [{ user_id: MONICA_ID, amount_minor: 2500 }],
       );
     });
+
+    it('defaults omitted responsibility_type to reimbursable_split on personal-paid partner splits while preserving explicit agreed_responsibility', async () => {
+      mockTxRepo.findAccountSummaryById.mockResolvedValue({
+        id: PERSONAL_ACC_ID,
+        user_id: EDUARDO_ID,
+        is_joint: false,
+      });
+      mockTxRepo.create.mockResolvedValue({ id: 'tx-resp-1' });
+      mockTxRepo.replaceTransactionAllocations.mockResolvedValue(undefined);
+
+      // Omitted responsibility_type + equal_split -> auto-defaults to reimbursable_split
+      await service.create(
+        {
+          account_id: PERSONAL_ACC_ID,
+          amount: 40,
+          type: 'expense',
+          allocation_mode: 'equal_split',
+        },
+        EDUARDO_ID,
+      );
+
+      expect(mockTxRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          responsibility_type: 'reimbursable_split',
+        }),
+        EDUARDO_ID,
+      );
+
+      // Explicit agreed_responsibility -> preserved untouched
+      await service.create(
+        {
+          account_id: PERSONAL_ACC_ID,
+          amount: 710.73,
+          type: 'expense',
+          responsibility_type: 'agreed_responsibility',
+          allocation_mode: 'mine',
+        },
+        EDUARDO_ID,
+      );
+
+      expect(mockTxRepo.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          responsibility_type: 'agreed_responsibility',
+        }),
+        EDUARDO_ID,
+      );
+    });
   });
 
   describe('Refund Netting in DashboardSummaryService & AnalyticsService (Rule F4)', () => {
@@ -463,6 +510,7 @@ describe('Transactions Splits, Payer Defaults & Refund Netting (Milestone 2.3)',
               category_id: 'cat-groceries',
               amount_minor: 10000,
               type: 'expense',
+              responsibility_type: 'reimbursable_split',
               date: '2026-11-10',
               note: 'Tesco',
               paid_by_id: EDUARDO_ID,
@@ -475,6 +523,7 @@ describe('Transactions Splits, Payer Defaults & Refund Netting (Milestone 2.3)',
               category_id: 'cat-groceries',
               amount_minor: 2000,
               type: 'refund',
+              responsibility_type: 'reimbursable_split',
               date: '2026-11-12',
               note: 'Tesco Refund',
               paid_by_id: EDUARDO_ID,

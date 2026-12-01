@@ -1,5 +1,6 @@
 import { Controller, Get, UseGuards, Put, Req, Body } from '@nestjs/common';
 import { UserService } from 'src/services/user.service';
+import type { UpdateUserProfilePayload } from 'src/repositories/user.repository';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { Request } from 'express';
 import { User } from '@supabase/supabase-js';
@@ -27,9 +28,9 @@ export class UserController {
   @UseGuards(AuthGuard)
   @Put('/user/profile')
   async updateProfile(
-    @Body() body: { payday_day?: number; minimum_safe_buffer?: number },
+    @Body() body: UpdateUserProfilePayload,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.userService.updateProfile(req.user.id, body);
+    return this.userService.updateProfile(req.user.id, body ?? {});
   }
 }

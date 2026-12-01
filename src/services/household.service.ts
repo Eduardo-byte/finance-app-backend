@@ -10,6 +10,13 @@ import {
   HouseholdRepository,
   ProfileShareRecord,
 } from 'src/repositories/household.repository';
+import {
+  calculateJointTopUpSplit,
+  isAccountEligibleForSafeToSpend,
+  JointContributionMode,
+  normalizeRecurringToMonthlyMinor,
+} from 'src/utils/account-eligibility.util';
+import { getUtcMonthBounds } from 'src/utils/date.util';
 
 export interface HouseholdPartnerSummary {
   id: string;
@@ -34,6 +41,56 @@ export interface HouseholdStatusResponse {
   partner: HouseholdPartnerSummary | null;
   incomingInvites: HouseholdInviteSummary[];
   sentInvites: HouseholdInviteSummary[];
+}
+
+export interface JointTopUpQueryParams {
+  mode?: string;
+  myPercentage?: string;
+  myFixedAmount?: string;
+  partnerFixedAmount?: string;
+  month?: string;
+  year?: string;
+  includeExistingBalance?: string;
+}
+
+export interface JointTopUpResponse {
+  hasPartner: boolean;
+  partnerName: string | null;
+  contributionMode: JointContributionMode;
+  month: number;
+  year: number;
+  includeExistingBalance: boolean;
+  jointAccounts: Array<{
+    id: string;
+    name: string;
+    balance: number;
+    balanceMinor: number;
+  }>;
+  totalJointBalance: number;
+  totalJointRecurringMonthly: number;
+  currentMonthJointSpend: number;
+  recommendedTotalTopUp: number;
+  myContribution: {
+    percentage: number;
+    monthlyTarget: number;
+    recommendedTopUp: number;
+  };
+  partnerContribution: {
+    name: string | null;
+    percentage: number;
+    monthlyTarget: number;
+    recommendedTopUp: number;
+  };
+  fundingGap: number;
+  surplus: number;
+  recurringBills: Array<{
+    id: string;
+    note: string;
+    frequency: string;
+    amount: number;
+    monthlyEquivalent: number;
+    accountId: string;
+  }>;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -378,5 +435,254 @@ export class HouseholdService {
 
     const household = await this.getHouseholdStatus(userId, userEmail);
     return { success: true, household };
+  }
+
+  private parseNonNegativeMinorParam(
+    raw: string | undefined,
+    paramName: string,
+  ): number {
+    if (raw === undefined || raw.trim() === '') {
+      throw new BadRequestException(`${paramName} is required for fixed mode.`);
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      throw new BadRequestException(
+        `${paramName} must be a non-negative number.`,
+      );
+    }
+    return Math.round(parsed * 100);
+  }
+
+  async getJointTopUp(
+    userId: string,
+    userEmail: string,
+    query: JointTopUpQueryParams = {},
+  ): Promise<JointTopUpResponse> {
+    const rawMode = (query.mode || 'equal').trim().toLowerCase();
+    if (
+      rawMode !== 'equal' &&
+      rawMode !== 'percentage' &&
+      rawMode !== 'fixed'
+    ) {
+      throw new BadRequestException(
+        'Invalid mode. Expected equal, percentage, or fixed.',
+      );
+    }
+    const mode: JointContributionMode = rawMode;
+
+    let myPercentage: number | undefined;
+    if (mode === 'percentage') {
+      if (
+        query.myPercentage === undefined ||
+        query.myPercentage.trim() === ''
+      ) {
+        throw new BadRequestException(
+          'myPercentage (0-100) is required when mode is percentage.',
+        );
+      }
+      const parsedPct = Number(query.myPercentage);
+      if (!Number.isFinite(parsedPct) || parsedPct < 0 || parsedPct > 100) {
+        throw new BadRequestException(
+          'myPercentage must be a number between 0 and 100.',
+        );
+      }
+      myPercentage = parsedPct;
+    }
+
+    let myFixedMinor: number | undefined;
+    let partnerFixedMinor: number | null | undefined;
+    if (mode === 'fixed') {
+      myFixedMinor = this.parseNonNegativeMinorParam(
+        query.myFixedAmount,
+        'myFixedAmount',
+      );
+      if (
+        query.partnerFixedAmount !== undefined &&
+        query.partnerFixedAmount.trim() !== ''
+      ) {
+        partnerFixedMinor = this.parseNonNegativeMinorParam(
+          query.partnerFixedAmount,
+          'partnerFixedAmount',
+        );
+      } else {
+        partnerFixedMinor = null;
+      }
+    }
+
+    const now = new Date();
+    const targetMonth = query.month
+      ? parseInt(query.month, 10)
+      : now.getUTCMonth() + 1;
+    const targetYear = query.year
+      ? parseInt(query.year, 10)
+      : now.getUTCFullYear();
+
+    if (
+      !Number.isInteger(targetMonth) ||
+      targetMonth < 1 ||
+      targetMonth > 12 ||
+      !Number.isInteger(targetYear) ||
+      targetYear < 2000 ||
+      targetYear > 2100
+    ) {
+      throw new BadRequestException(
+        'month (1-12) and year (2000-2100) must be valid integers.',
+      );
+    }
+
+    const includeExistingBalance =
+      (query.includeExistingBalance || 'true').trim().toLowerCase() !== 'false';
+
+    const { partnerId } = await this.resolveActivePartnerId(userId, userEmail);
+    if (!partnerId) {
+      return {
+        hasPartner: false,
+        partnerName: null,
+        contributionMode: mode,
+        month: targetMonth,
+        year: targetYear,
+        includeExistingBalance,
+        jointAccounts: [],
+        totalJointBalance: 0,
+        totalJointRecurringMonthly: 0,
+        currentMonthJointSpend: 0,
+        recommendedTotalTopUp: 0,
+        myContribution: {
+          percentage: mode === 'percentage' ? (myPercentage ?? 50) : 100,
+          monthlyTarget: 0,
+          recommendedTopUp: 0,
+        },
+        partnerContribution: {
+          name: null,
+          percentage: 0,
+          monthlyTarget: 0,
+          recommendedTopUp: 0,
+        },
+        fundingGap: 0,
+        surplus: 0,
+        recurringBills: [],
+      };
+    }
+
+    const [partnerProfile] = await this.householdRepository.findProfilesByIds([
+      partnerId,
+    ]);
+    const partnerName = this.formatDisplayName(partnerProfile);
+    const memberIds = [userId, partnerId];
+
+    const rawJointAccounts =
+      await this.householdRepository.findHouseholdJointAccounts(memberIds);
+    const spendableJointAccounts = rawJointAccounts.filter((acc) =>
+      isAccountEligibleForSafeToSpend(acc),
+    );
+    const jointAccountIds = spendableJointAccounts.map((acc) => acc.id);
+
+    const { startDate, endDate } = getUtcMonthBounds(targetYear, targetMonth);
+    const [recurringRows, jointTxs] = await Promise.all([
+      this.householdRepository.findActiveRecurringForAccounts(
+        jointAccountIds,
+        memberIds,
+      ),
+      this.householdRepository.findVisibleJointTransactionsInRange(
+        jointAccountIds,
+        startDate,
+        endDate,
+      ),
+    ]);
+
+    const totalJointBalanceMinor = spendableJointAccounts.reduce(
+      (sum, acc) => sum + Number(acc.balance_minor || 0),
+      0,
+    );
+
+    const recurringBills = recurringRows.map((bill) => {
+      const amountMinor = Math.round(Number(bill.amount || 0) * 100);
+      const monthlyEquivalentMinor = normalizeRecurringToMonthlyMinor(
+        amountMinor,
+        bill.frequency,
+      );
+      return {
+        id: bill.id,
+        note: bill.note || 'Joint Recurring Bill',
+        frequency: bill.frequency,
+        amount: amountMinor / 100,
+        monthlyEquivalent: monthlyEquivalentMinor / 100,
+        monthlyEquivalentMinor,
+        accountId: bill.account_id,
+      };
+    });
+
+    const totalJointRecurringMonthlyMinor = recurringBills.reduce(
+      (sum, bill) => sum + bill.monthlyEquivalentMinor,
+      0,
+    );
+
+    const rawCurrentMonthJointSpendMinor = jointTxs.reduce((sum, tx) => {
+      const minor = Number(tx.amount_minor || 0);
+      return tx.type === 'refund' ? sum - minor : sum + minor;
+    }, 0);
+    const currentMonthJointSpendMinor = Math.max(
+      0,
+      rawCurrentMonthJointSpendMinor,
+    );
+
+    const recommendedTotalTopUpMinor = includeExistingBalance
+      ? Math.max(
+          0,
+          totalJointRecurringMonthlyMinor - Math.max(0, totalJointBalanceMinor),
+        )
+      : totalJointRecurringMonthlyMinor;
+
+    const split = calculateJointTopUpSplit({
+      mode,
+      targetMonthlyMinor: totalJointRecurringMonthlyMinor,
+      recommendedTotalTopUpMinor,
+      myPercentage,
+      myFixedMinor,
+      partnerFixedMinor,
+    });
+
+    return {
+      hasPartner: true,
+      partnerName,
+      contributionMode: mode,
+      month: targetMonth,
+      year: targetYear,
+      includeExistingBalance,
+      jointAccounts: spendableJointAccounts.map((acc) => {
+        const balanceMinor = Number(acc.balance_minor || 0);
+        return {
+          id: acc.id,
+          name: acc.name,
+          balance: balanceMinor / 100,
+          balanceMinor,
+        };
+      }),
+      totalJointBalance: totalJointBalanceMinor / 100,
+      totalJointRecurringMonthly: totalJointRecurringMonthlyMinor / 100,
+      currentMonthJointSpend: currentMonthJointSpendMinor / 100,
+      recommendedTotalTopUp: recommendedTotalTopUpMinor / 100,
+      myContribution: {
+        percentage: split.myPercentage,
+        monthlyTarget: split.myMonthlyTargetMinor / 100,
+        recommendedTopUp: split.myTopUpMinor / 100,
+      },
+      partnerContribution: {
+        name: partnerName,
+        percentage: split.partnerPercentage,
+        monthlyTarget: split.partnerMonthlyTargetMinor / 100,
+        recommendedTopUp: split.partnerTopUpMinor / 100,
+      },
+      fundingGap: split.fundingGapMinor / 100,
+      surplus: split.surplusMinor / 100,
+      recurringBills: recurringBills.map((bill) => ({
+        id: bill.id,
+        note: bill.note,
+        frequency: bill.frequency,
+        amount: bill.amount,
+        monthlyEquivalent: bill.monthlyEquivalent,
+        accountId: bill.accountId,
+      })),
+    };
   }
 }

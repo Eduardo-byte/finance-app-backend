@@ -27,7 +27,17 @@ export class BudgetsController {
   }
 
   @Get()
-  async getAll(@Req() req: AuthenticatedRequest) {
+  async getAll(
+    @Req() req: AuthenticatedRequest,
+    @Query('month') month?: string,
+    @Query('year') year?: string,
+  ) {
+    if (month || year) {
+      return this.budgetsService.getAll(req.user.id, {
+        month: month ? parseInt(month, 10) : undefined,
+        year: year ? parseInt(year, 10) : undefined,
+      });
+    }
     return this.budgetsService.getAll(req.user.id);
   }
 
@@ -46,6 +56,14 @@ export class BudgetsController {
     @Req() req: AuthenticatedRequest,
   ) {
     const id = idParam || (body?.id as string);
+    if (body.is_shared !== undefined || body.expense_kind !== undefined) {
+      const patch: Record<string, unknown> = {};
+      if (body.amount !== undefined) patch.amount = body.amount;
+      if (body.is_shared !== undefined) patch.is_shared = body.is_shared;
+      if (body.expense_kind !== undefined)
+        patch.expense_kind = body.expense_kind;
+      return this.budgetsService.update(id, patch, req.user.id);
+    }
     const amount = body.amount as number;
     return this.budgetsService.update(id, amount, req.user.id);
   }

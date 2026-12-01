@@ -1,3 +1,4 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TransactionsService } from 'src/services/transactions.service';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
@@ -111,6 +112,153 @@ describe('TransactionsService', () => {
         allocations: [{ user_id: 'user-1', amount_minor: 15000 }],
       });
     });
+
+    it('should create an internal transfer, verify destination account, and skip allocations', async () => {
+      const body = {
+        account_id: 'acc-1',
+        transfer_to_account_id: 'acc-2',
+        amount: 250,
+        type: 'transfer',
+        responsibility_type: 'personal',
+        status: 'posted',
+      };
+      const mockResult = {
+        id: 'tx-transfer-1',
+        ...body,
+        user_id: 'user-1',
+        created_by_id: 'user-1',
+        paid_by_id: 'user-1',
+      };
+      mockTransactionsRepository.findAccountSummaryById
+        .mockResolvedValueOnce({
+          id: 'acc-1',
+          user_id: 'user-1',
+          is_joint: false,
+        })
+        .mockResolvedValueOnce({
+          id: 'acc-2',
+          user_id: 'user-1',
+          is_joint: true,
+        });
+      mockTransactionsRepository.create.mockResolvedValue(mockResult);
+
+      const result = await service.create(body, 'user-1');
+
+      expect(repository.findAccountSummaryById).toHaveBeenNthCalledWith(
+        1,
+        'acc-1',
+      );
+      expect(repository.findAccountSummaryById).toHaveBeenNthCalledWith(
+        2,
+        'acc-2',
+      );
+      expect(repository.create).toHaveBeenCalledWith(
+        {
+          account_id: 'acc-1',
+          transfer_to_account_id: 'acc-2',
+          amount: 250,
+          type: 'transfer',
+          responsibility_type: 'personal',
+          status: 'posted',
+          paid_by_id: 'user-1',
+          created_by_id: 'user-1',
+        },
+        'user-1',
+      );
+      expect(repository.replaceTransactionAllocations).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        ...mockResult,
+        allocations: [],
+      });
+    });
+
+    it('should reject self-transfers with BadRequestException', async () => {
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValueOnce({
+        id: 'acc-1',
+        user_id: 'user-1',
+        is_joint: false,
+      });
+
+      await expect(
+        service.create(
+          {
+            account_id: 'acc-1',
+            transfer_to_account_id: 'acc-1',
+            amount: 50,
+            type: 'transfer',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject transfers to an inaccessible destination account with NotFoundException', async () => {
+      mockTransactionsRepository.findAccountSummaryById
+        .mockResolvedValueOnce({
+          id: 'acc-1',
+          user_id: 'user-1',
+          is_joint: false,
+        })
+        .mockResolvedValueOnce(null);
+
+      await expect(
+        service.create(
+          {
+            account_id: 'acc-1',
+            transfer_to_account_id: 'acc-private-partner',
+            amount: 50,
+            type: 'transfer',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should reject transfer_to_account_id on non-transfer transactions', async () => {
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValueOnce({
+        id: 'acc-1',
+        user_id: 'user-1',
+        is_joint: false,
+      });
+
+      await expect(
+        service.create(
+          {
+            account_id: 'acc-1',
+            transfer_to_account_id: 'acc-2',
+            amount: 50,
+            type: 'expense',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject invalid responsibility_type or status', async () => {
+      await expect(
+        service.create(
+          {
+            account_id: 'acc-1',
+            amount: 20,
+            type: 'expense',
+            responsibility_type: 'unknown_mode',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.create(
+          {
+            account_id: 'acc-1',
+            amount: 20,
+            type: 'expense',
+            status: 'cancelled',
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('update', () => {
@@ -151,6 +299,91 @@ describe('TransactionsService', () => {
         ...mockResult,
         allocations: [{ user_id: 'user-1', amount_minor: 20000 }],
       });
+    });
+
+    it('should clear transfer_to_account_id when switching a transfer to an expense', async () => {
+      const mockExisting = {
+        id: 'tx-tr-1',
+        account_id: 'acc-1',
+        transfer_to_account_id: 'acc-2',
+        amount: 50,
+        amount_minor: 5000,
+        type: 'transfer',
+        user_id: 'user-1',
+        paid_by_id: 'user-1',
+        created_by_id: 'user-1',
+      };
+      const mockUpdated = {
+        ...mockExisting,
+        type: 'expense',
+        transfer_to_account_id: null,
+      };
+      mockTransactionsRepository.findById.mockResolvedValue(mockExisting);
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValue({
+        id: 'acc-1',
+        user_id: 'user-1',
+        is_joint: false,
+      });
+      mockTransactionsRepository.update.mockResolvedValue(mockUpdated);
+      mockTransactionsRepository.replaceTransactionAllocations.mockResolvedValue(
+        undefined,
+      );
+
+      const result = await service.update(
+        'tx-tr-1',
+        { type: 'expense' },
+        'user-1',
+      );
+
+      expect(repository.update).toHaveBeenCalledWith(
+        'tx-tr-1',
+        { type: 'expense', transfer_to_account_id: null },
+        'user-1',
+      );
+      expect(repository.replaceTransactionAllocations).toHaveBeenCalledWith(
+        'tx-tr-1',
+        [{ user_id: 'user-1', amount_minor: 5000 }],
+      );
+      expect(result).toEqual({
+        ...mockUpdated,
+        allocations: [{ user_id: 'user-1', amount_minor: 5000 }],
+      });
+    });
+
+    it('should validate destination account when updating only transfer_to_account_id', async () => {
+      const mockExisting = {
+        id: 'tx-tr-2',
+        account_id: 'acc-1',
+        transfer_to_account_id: 'acc-2',
+        amount: 75,
+        amount_minor: 7500,
+        type: 'transfer',
+        user_id: 'user-1',
+        paid_by_id: 'user-1',
+        created_by_id: 'user-1',
+      };
+      const mockUpdated = { ...mockExisting, transfer_to_account_id: 'acc-3' };
+      mockTransactionsRepository.findById.mockResolvedValue(mockExisting);
+      mockTransactionsRepository.findAccountSummaryById.mockResolvedValue({
+        id: 'acc-3',
+        user_id: 'user-1',
+        is_joint: false,
+      });
+      mockTransactionsRepository.update.mockResolvedValue(mockUpdated);
+
+      const result = await service.update(
+        'tx-tr-2',
+        { transfer_to_account_id: 'acc-3' },
+        'user-1',
+      );
+
+      expect(repository.findAccountSummaryById).toHaveBeenCalledWith('acc-3');
+      expect(repository.update).toHaveBeenCalledWith(
+        'tx-tr-2',
+        { transfer_to_account_id: 'acc-3' },
+        'user-1',
+      );
+      expect(result).toEqual(mockUpdated);
     });
   });
 

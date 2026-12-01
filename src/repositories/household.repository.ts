@@ -28,6 +28,36 @@ interface AccountOwnerRow {
   is_joint: boolean;
 }
 
+export interface JointAccountRecord {
+  id: string;
+  user_id: string;
+  name: string;
+  type: string;
+  account_purpose: string | null;
+  balance_minor: number;
+  included_in_safe_to_spend: boolean;
+  is_joint: boolean;
+}
+
+export interface JointRecurringRecord {
+  id: string;
+  user_id: string;
+  account_id: string;
+  amount: number;
+  type: string;
+  frequency: string;
+  next_run_date: string;
+  note: string | null;
+}
+
+export interface JointTransactionRecord {
+  id: string;
+  account_id: string;
+  amount_minor: number;
+  type: string;
+  status: string | null;
+}
+
 @Injectable()
 export class HouseholdRepository {
   constructor(
@@ -442,5 +472,63 @@ export class HouseholdRepository {
         .upsert(jointOwnerResets, { onConflict: 'account_id,user_id' });
       if (resetError) throw resetError;
     }
+  }
+
+  async findHouseholdJointAccounts(
+    memberIds: string[],
+  ): Promise<JointAccountRecord[]> {
+    if (memberIds.length === 0) return [];
+
+    const { data, error } = await this.supabase
+      .from('accounts')
+      .select(
+        'id, user_id, name, type, account_purpose, balance_minor, included_in_safe_to_spend, is_joint',
+      )
+      .in('user_id', memberIds)
+      .eq('is_joint', true);
+
+    if (error) throw error;
+    return data || [];
+  }
+
+  async findActiveRecurringForAccounts(
+    accountIds: string[],
+    memberIds: string[],
+  ): Promise<JointRecurringRecord[]> {
+    if (accountIds.length === 0 || memberIds.length === 0) return [];
+
+    const { data, error } = await this.supabase
+      .from('recurring_transactions')
+      .select(
+        'id, user_id, account_id, amount, type, frequency, next_run_date, note',
+      )
+      .in('account_id', accountIds)
+      .in('user_id', memberIds)
+      .eq('is_active', true)
+      .eq('type', 'expense');
+
+    if (error) throw error;
+    return data || [];
+  }
+
+  async findVisibleJointTransactionsInRange(
+    accountIds: string[],
+    startDate: string,
+    endDate: string,
+  ): Promise<JointTransactionRecord[]> {
+    if (accountIds.length === 0) return [];
+
+    const { data, error } = await this.supabase
+      .from('transactions')
+      .select('id, account_id, amount_minor, type, status')
+      .in('account_id', accountIds)
+      .eq('is_hidden', false)
+      .neq('scope', 'private')
+      .in('type', ['expense', 'refund'])
+      .gte('date', startDate)
+      .lt('date', endDate);
+
+    if (error) throw error;
+    return data || [];
   }
 }

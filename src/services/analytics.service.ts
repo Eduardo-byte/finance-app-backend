@@ -102,9 +102,13 @@ export class AnalyticsService {
       let applicableAmountMinor = 0;
 
       if (activeFilter === 'my_share') {
-        // Only sum my allocated portion
+        // Only sum my allocated portion (income rows have empty allocations, so fall back to owner)
         const myAlloc = txAllocations.find((a) => a.user_id === currentUserId);
-        applicableAmountMinor = Number(myAlloc?.amount_minor || 0);
+        if (myAlloc) {
+          applicableAmountMinor = Number(myAlloc.amount_minor || 0);
+        } else if (t.type === 'income' && t.user_id === currentUserId) {
+          applicableAmountMinor = Number(t.amount_minor || 0);
+        }
       } else if (activeFilter === 'household') {
         // Only include household (shared/joint) transactions, counted once at full value
         if (isSharedTx) {

@@ -3,9 +3,13 @@ import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 import { buildDashboardInsightsPrompt } from './ai/prompts';
 import { getUtcMonthBounds } from 'src/utils/date.util';
+import { isAccountEligibleForSafeToSpend } from 'src/utils/account-eligibility.util';
 
 interface DashboardAccount {
   balance: number;
+  type?: string | null;
+  account_purpose?: string | null;
+  included_in_safe_to_spend?: boolean | null;
 }
 
 interface DashboardTransaction {
@@ -73,12 +77,16 @@ export class DashboardService {
     // 1. Fetch Accounts
     const { data: accountsRaw, error: accountsError } = await this.getClient()
       .from('accounts')
-      .select('balance');
+      .select('balance, type, account_purpose, included_in_safe_to_spend');
 
     if (accountsError) throw accountsError;
     const accounts: DashboardAccount[] | null = accountsRaw;
     const totalBalance =
       accounts?.reduce((acc, curr) => acc + (curr.balance || 0), 0) || 0;
+    const spendableBalance =
+      accounts
+        ?.filter((curr) => isAccountEligibleForSafeToSpend(curr))
+        .reduce((acc, curr) => acc + (curr.balance || 0), 0) || 0;
 
     // 2. Fetch Monthly Income
     const { data: incomeRaw, error: incomeError } = await this.getClient()
@@ -107,7 +115,7 @@ export class DashboardService {
     // 4. Fetch Recent Transactions
     const { data: recentRaw, error: recentError } = await this.getClient()
       .from('transactions')
-      .select('*, categories(name, icon), accounts(name)')
+      .select('*, categories(name, icon), accounts!account_id(name)')
       .order('date', { ascending: false })
       .limit(5);
 
@@ -133,8 +141,8 @@ export class DashboardService {
     const totalRecurring =
       recurring?.reduce((acc, curr) => acc + (curr.amount || 0), 0) || 0;
 
-    // 7. Compute Safe to Spend
-    const safeToSpend = totalBalance - totalBudgeted - totalRecurring;
+    // 7. Compute Safe to Spend (using strictly eligible spendable accounts)
+    const safeToSpend = spendableBalance - totalBudgeted - totalRecurring;
 
     // 8. Compute Budget Health
     const spentRatio = totalBudgeted > 0 ? monthlyExpenses / totalBudgeted : 0;

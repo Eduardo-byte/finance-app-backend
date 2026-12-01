@@ -4,15 +4,18 @@ import {
   Delete,
   Get,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { User } from '@supabase/supabase-js';
 import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
-import {
-  HouseholdService,
+import { HouseholdService } from 'src/services/household.service';
+import type {
   HouseholdStatusResponse,
+  JointTopUpQueryParams,
+  JointTopUpResponse,
 } from 'src/services/household.service';
 
 export interface AuthenticatedHouseholdRequest extends Request {
@@ -32,6 +35,18 @@ export class HouseholdController {
     return this.householdService.getHouseholdStatus(
       req.user.id,
       req.user.email || '',
+    );
+  }
+
+  @Get('joint-topup')
+  async getJointTopUp(
+    @Req() req: AuthenticatedHouseholdRequest,
+    @Query() query: JointTopUpQueryParams,
+  ): Promise<JointTopUpResponse> {
+    return this.householdService.getJointTopUp(
+      req.user.id,
+      req.user.email || '',
+      query,
     );
   }
 

@@ -16,6 +16,9 @@ import { ExpenseNaturesModule } from './module/expense-natures.module';
 import { AccountTypesModule } from './module/account-types.module';
 import { HealthModule } from './module/health.module';
 import { HouseholdModule } from './module/household.module';
+import { SettlementsModule } from './module/settlements.module';
+import { IncomeSourcesModule } from './module/income-sources.module';
+import { TemporaryBudgetsModule } from './module/temporary-budgets.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -26,6 +29,9 @@ import { DatabaseController } from './controllers/database.controller';
     AuthModule,
     HealthModule,
     HouseholdModule,
+    SettlementsModule,
+    IncomeSourcesModule,
+    TemporaryBudgetsModule,
     UserModule,
     AccountsModule,
     TransactionsModule,
