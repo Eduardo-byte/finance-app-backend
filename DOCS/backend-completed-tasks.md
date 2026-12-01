@@ -1541,3 +1541,79 @@ npm run build
 ### Notes / Limitations
 
 - Dedicated UI controls for the `Shared` budget toggle, `Fixed | Variable` expense kind selector, and interactive **Holiday / Temporary Month Override Planner** will be wired into `BudgetsTab.tsx` in **Phase 10, Milestone 10.4**.
+
+
+---
+
+## 2026-12-01 — Phase 4, Milestone 4.3: Accurate Safe-to-Spend v2 (`Personal` vs `Household` Views, 5 Metrics, Expandable Breakdown & Section 19 Acceptance Suite)
+
+### What Was Changed
+
+- Created deterministic integer-pence Safe-to-Spend v2 engine `src/utils/safe-to-spend.util.ts` (`calculateSafeToSpendV2`):
+  - Enforces strict **Personal vs Household** isolation (`Rule F4`): Personal view scales joint accounts by ownership % and strictly excludes partner-only accounts, partner salary, and partner bills (e.g., partner's £1,200 rent); Household view combines accessible household accounts once at 100% plus opt-in household income/bills.
+  - Enforces **zero double-counting (`Rule F8`)**: skips already-paid recurring bills (`linked_recurring_id` matched in current cycle) and future-cycle bills (`next_run_date >= cycleEndDate`), deduplicates unpaid recurring bills against overlapping category budgets, deducts `status = 'pending'` outflows cleanly without double-subtracting posted balances, nets completed savings transfers off planned monthly savings targets, and excludes emergency funds, credit limits, overdraft limits, and expected future income from cash available today.
+  - Returns **5 distinct metrics**: `availableCashToday`, `committedBeforePayday`, `safeToSpendToday`, `projectedBeforePayday`, and `projectedAfterPayday`, plus an expandable line-by-line `safeToSpendBreakdown[]` array and factual `liquidityMetrics` replacing the arbitrary `budgetHealth` score.
+- Upgraded `src/controllers/dashboard.controller.ts` (`GET /dashboard/summary?view=personal|household&cycle=payday|calendar&showAiInsights=true|false`), `src/module/dashboard.module.ts` (imports `IncomeSourcesModule`), and `src/services/dashboard-summary.service.ts`:
+  - Uses `PaydayCycleUtil` (`payday` vs `calendar` cycle bounds) + `IncomeSourcesRepository` (optional injection for test compatibility) + `calculateSafeToSpendV2`.
+  - Switches dashboard insights to 100% deterministic, calm, factual insights by default (zero LLM blocking on Dashboard load; AI insights run only if `showAiInsights=true`).
+  - Removes arbitrary `budgetHealth` while preserving all backwards-compatible fields (`totalBalance`, `safeToSpendBalance`, `safeToSpend`, `monthlyIncome`, `monthlyExpenses`, `daysUntilPayday`, `paydayProgress`, `nextPaydayDate`, `partnerDebt`, `upcomingBills`, `recentTransactions`).
+
+### Why It Was Changed
+
+- Resolves the core planning requirement of answering *"How much money do I actually have available today?"* and *"How much can I safely spend before my next payday?"* deterministically without double-counting bills/budgets, mixing partner finances into personal cash flow, or relying on arbitrary health scores.
+
+### How It Works
+
+- Every monetary sum executes in integer pence (`bigint` minor units) via `calculateSafeToSpendV2()` inside `DashboardSummaryService`, outputting both the 5 distinct metrics and the exact expandable `safeToSpendBreakdown[]` steps explaining how every pound and penny was derived.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/safe-to-spend.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/safe-to-spend-acceptance.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/dashboard.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/dashboard.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard-summary.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/safe-to-spend-acceptance.spec.ts` (5 comprehensive tests passing **Section 19 Acceptance Checks 1–4 & 7–8** to the exact penny: `£866.73` fixed commitments, `£1,573.27` before groceries/fuel, `£873.27` after groceries/fuel, `£373.27` after savings target, `£0.00` partner debt on agreed responsibilities, `£1,213.27` holiday pre-savings, `£613.27` available holiday budget, plus zero double-counting, pending transactions, Personal vs Household isolation, and controller query validation).
+
+### Tests Run
+
+```bash
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP smoke checks on port 3990 against Supabase Cloud (your-supabase-project-ref)
+```
+
+### Verification Result
+
+- Backend Jest: **21/21 suites, 167/167 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud smoke checks: **5/5 PASS** (Personal Payday v2 5 metrics + breakdown + no `budgetHealth`, Personal Calendar `cycleWindow`, Household vs Personal view isolation `£4,200` vs `£2,700`, pending `£35` outflow deducting `availableCashToday` without mutating posted balance, invalid query `400` + exact restoration).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **6/6 suites / 19 tests passed**, `expo lint` **0 errors**.
+
+### Frontend Impact
+
+- 100% backwards compatible with existing `DashboardScreen.tsx` (which now loads faster with instant deterministic insights and accurate deduplicated Safe-to-Spend), while exposing all v2 fields (`availableCashToday`, `committedBeforePayday`, `safeToSpendToday`, `projectedBeforePayday`, `projectedAfterPayday`, `safeToSpendBreakdown[]`, `cycleWindow`, `viewMode`, `liquidityMetrics`) for **Phase 10, Milestone 10.1**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`) and open the Expo Finance App signed in as **Eduardo**.
+2. Open the **Dashboard** tab and pull-to-refresh — notice how quickly it loads (deterministic insights no longer block on an LLM round-trip) and confirm your **Safe to Spend**, **Total Balance**, **Monthly Income/Expenses**, and **Days Until Payday** display accurately without error banners.
+3. Read the **Insights** cards on the **Dashboard** and verify they display calm, factual, emoji-free £ figures describing your available Safe to Spend, budget pacing, and excluded protected savings.
+4. Open **Money Hub → Bills** and verify that if a recurring bill shares a category with a monthly budget, your **Dashboard** Safe to Spend does **not** double-subtract the same commitment.
+5. Add and delete a small `£10.00` test expense on **Transactions**, pull-to-refresh **Dashboard**, and confirm **Safe to Spend** updates and restores cleanly.
+
+### Notes / Limitations
+
+- The interactive **Personal ⇄ Household** switcher, 5-metric hero strip, and tap-to-expand **Safe to Spend Breakdown** drawer will be built in **Phase 10, Milestone 10.1** (`SafeToSpendHeroCard.tsx`).

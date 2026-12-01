@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/services/ai.service';
 import { buildDashboardInsightsPrompt } from './ai/prompts';
@@ -6,72 +6,38 @@ import { UserRepository } from 'src/repositories/user.repository';
 import { AccountsRepository } from 'src/repositories/accounts.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { getUtcMonthBounds } from 'src/utils/date.util';
-import {
-  getAllocatedAccountBalanceMinor,
-  isAccountEligibleForSafeToSpend,
-} from 'src/utils/account-eligibility.util';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
+import { normalizeRecurringToMonthlyMinor } from 'src/utils/account-eligibility.util';
 import {
   calculateFinancialCycleWindow,
   parseUtcDate,
   PaydayWeekendAdjustment,
+  ReportingCycleMode,
   VALID_PAYDAY_WEEKEND_ADJUSTMENTS,
+  VALID_REPORTING_CYCLE_MODES,
 } from 'src/utils/payday-cycle.util';
+import {
+  calculateSafeToSpendV2,
+  DashboardViewMode,
+  SafeToSpendAccountInput,
+  SafeToSpendAllocationInput,
+  SafeToSpendBudgetInput,
+  SafeToSpendRecurringInput,
+  SafeToSpendTransactionInput,
+} from 'src/utils/safe-to-spend.util';
 
-interface DashboardAccount {
-  id: string;
-  user_id: string;
-  name: string;
-  type: string;
-  account_purpose?: string | null;
-  balance_minor: number;
-  credit_limit_minor?: number;
-  overdraft_limit_minor?: number;
-  institution?: string | null;
-  included_in_safe_to_spend: boolean;
-}
-
-interface DashboardRecurring {
-  id: string;
-  amount: number;
-  frequency: string;
-  next_run_date: string;
-  note?: string;
-  type: 'income' | 'expense';
-}
-
-interface TransactionAllocation {
-  transaction_id: string;
-  user_id: string;
-  amount_minor: number;
+export interface DashboardSummaryOptions {
+  view?: DashboardViewMode;
+  cycle?: ReportingCycleMode;
+  plannedSavingsContributionMinor?: number;
+  upcomingDebtPaymentsMinor?: number;
+  remainingPlannedExpensesMinor?: number;
 }
 
 interface SettlementItem {
   from_user_id: string;
   to_user_id: string;
   amount_minor: number;
-}
-
-interface DashboardTransaction {
-  id: string;
-  user_id: string;
-  account_id: string;
-  category_id: string | null;
-  amount_minor: number;
-  type: 'income' | 'expense' | 'refund' | 'transfer' | 'settlement';
-  responsibility_type?:
-    | 'personal'
-    | 'agreed_responsibility'
-    | 'reimbursable_split';
-  status?: 'pending' | 'posted';
-  date: string;
-  note: string | null;
-  paid_by_id: string | null;
-}
-
-interface DashboardBudget {
-  amount: number;
-  category_id: string;
 }
 
 interface AiDashboardData {
@@ -93,14 +59,20 @@ export class DashboardSummaryService {
     private readonly transactionsRepository: TransactionsRepository,
     private readonly budgetsRepository: BudgetsRepository,
     private readonly aiService: AiService,
+    @Optional()
+    private readonly incomeSourcesRepository?: IncomeSourcesRepository,
   ) {
     // Initialized
   }
 
-  async getDashboardSummary(skipAi = false): Promise<any> {
+  async getDashboardSummary(
+    skipAi = true,
+    options: DashboardSummaryOptions = {},
+  ): Promise<any> {
     const now = new Date();
     const currentYear = now.getUTCFullYear();
     const currentMonth = now.getUTCMonth() + 1;
+    const viewMode: DashboardViewMode = options.view ?? 'personal';
 
     // 1. Fetch User and Household Profiles
     const {
@@ -139,176 +111,132 @@ export class DashboardSummaryService {
       }
     }
 
-    // 2. Fetch User Profile for Payday and Buffer
-    const profile = await this.userRepository.fetchUserProfile(currentUserId);
+    // 2. Fetch User Profile & Active Income Sources (strictly isolated by Personal vs Household view — Rule F4)
+    const [profile, incomeSources] = await Promise.all([
+      this.userRepository.fetchUserProfile(currentUserId),
+      this.incomeSourcesRepository
+        ? this.incomeSourcesRepository.getAll(
+            currentUserId,
+            viewMode === 'household',
+          )
+        : Promise.resolve([]),
+    ]);
 
-    const paydayDay = profile?.payday_day ?? 1;
+    const activePrimaryOwnIncome =
+      incomeSources.find(
+        (src) =>
+          src.user_id === currentUserId && src.is_primary && src.is_active,
+      ) ?? null;
+
+    const paydayDay =
+      activePrimaryOwnIncome?.payday_day ?? profile?.payday_day ?? 1;
     const minimumSafeBuffer = Number(profile?.minimum_safe_buffer ?? 0);
-    const rawWeekendAdjustment = profile?.payday_weekend_adjustment ?? 'none';
+    const minimumSafeBufferMinor = Math.max(
+      0,
+      Math.round(minimumSafeBuffer * 100),
+    );
+
+    const rawWeekendAdjustment =
+      activePrimaryOwnIncome?.weekend_adjustment ??
+      profile?.payday_weekend_adjustment ??
+      'none';
     const paydayWeekendAdjustment: PaydayWeekendAdjustment =
       VALID_PAYDAY_WEEKEND_ADJUSTMENTS.has(rawWeekendAdjustment)
         ? (rawWeekendAdjustment as PaydayWeekendAdjustment)
         : 'none';
 
-    // 3. Fetch Accounts & Memberships (Applying Snapshot Balances)
+    let cycleMode: ReportingCycleMode = 'calendar';
+    if (options.cycle && VALID_REPORTING_CYCLE_MODES.has(options.cycle)) {
+      cycleMode = options.cycle;
+    } else if (
+      profile?.reporting_cycle_mode &&
+      VALID_REPORTING_CYCLE_MODES.has(profile.reporting_cycle_mode)
+    ) {
+      cycleMode = profile.reporting_cycle_mode as ReportingCycleMode;
+    }
+
+    const cycleWindow = calculateFinancialCycleWindow({
+      now,
+      paydayDay,
+      weekendAdjustment: paydayWeekendAdjustment,
+      cycleMode,
+      manualNextPaydayDate: activePrimaryOwnIncome?.next_expected_date ?? null,
+    });
+
+    const expectedNextPaydayIncomeMinor = incomeSources
+      .filter((src) => src.is_active)
+      .reduce(
+        (sum, src) =>
+          sum +
+          normalizeRecurringToMonthlyMinor(
+            Number(src.expected_amount_minor || 0),
+            src.frequency,
+          ),
+        0,
+      );
+
+    // 3. Fetch Accounts, Memberships, Transactions, Allocations, Budgets & Recurring Bills
     const accounts =
-      (await this.accountsRepository.fetchAccountsWithBalances()) as unknown as DashboardAccount[];
+      (await this.accountsRepository.fetchAccountsWithBalances()) as unknown as SafeToSpendAccountInput[];
 
     const accountIds = accounts.map((a) => a.id);
     const memberships =
       await this.accountsRepository.fetchAccountMemberships(accountIds);
 
-    // Calculate total net worth and safeToSpendBalance scaling by ownership percentage.
-    // Non-spendable purposes (emergency_fund, credit_card, investment, savings) and credit/overdraft limits
-    // are strictly excluded from Safe-to-Spend disposable cash (Rules F5 & F8).
-    let totalBalanceMinor = 0;
-    let safeToSpendBalanceMinor = 0;
-    let excludedNonSpendableBalanceMinor = 0;
-
-    for (const acc of accounts) {
-      const accountMembership = memberships.find(
-        (m) => m.account_id === acc.id && m.user_id === currentUserId,
-      );
-      if (!accountMembership) continue;
-
-      const ownership = accountMembership.ownership_percentage ?? 100;
-      const myAllocatedBalanceMinor = getAllocatedAccountBalanceMinor(
-        acc.balance_minor,
-        ownership,
-      );
-
-      totalBalanceMinor += myAllocatedBalanceMinor;
-
-      if (isAccountEligibleForSafeToSpend(acc)) {
-        safeToSpendBalanceMinor += myAllocatedBalanceMinor;
-      } else {
-        excludedNonSpendableBalanceMinor += myAllocatedBalanceMinor;
-      }
-    }
-
-    const totalBalance = totalBalanceMinor / 100;
-    const safeToSpendBalance = safeToSpendBalanceMinor / 100;
-    const excludedNonSpendableBalance = excludedNonSpendableBalanceMinor / 100;
-
-    // 4. Fetch All Transactions for current cycle & allocations
-    const { startDate: firstDayOfMonthStr } = getUtcMonthBounds(
-      currentYear,
-      currentMonth,
-    );
-
     const transactions =
-      (await this.transactionsRepository.getAll()) as unknown as DashboardTransaction[];
+      (await this.transactionsRepository.getAll()) as unknown as SafeToSpendTransactionInput[];
 
     const txIds = transactions.map((t) => t.id);
     const allocations = (await this.transactionsRepository.fetchAllocations(
       txIds,
-    )) as unknown as TransactionAllocation[];
+    )) as unknown as SafeToSpendAllocationInput[];
 
-    // 5. Compute Monthly Income & Expenses (My personal allocated shares; refunds net off expenses)
-    const rawMonthlyExpensesMinor = transactions
-      .filter(
-        (t) =>
-          (t.type === 'expense' || t.type === 'refund') &&
-          t.date >= firstDayOfMonthStr,
-      )
-      .reduce((sum, t) => {
-        const myAlloc = allocations.find(
-          (a) => a.transaction_id === t.id && a.user_id === currentUserId,
-        );
-        const allocMinor = Number(myAlloc?.amount_minor || 0);
-        return t.type === 'refund' ? sum - allocMinor : sum + allocMinor;
-      }, 0);
-    const monthlyExpensesMinor = Math.max(0, rawMonthlyExpensesMinor);
-
-    const monthlyIncomeMinor = transactions
-      .filter((t) => t.type === 'income' && t.date >= firstDayOfMonthStr)
-      .reduce((sum, t) => {
-        const myAlloc = allocations.find(
-          (a) => a.transaction_id === t.id && a.user_id === currentUserId,
-        );
-        if (myAlloc) return sum + Number(myAlloc.amount_minor);
-        return t.user_id === currentUserId
-          ? sum + Number(t.amount_minor || 0)
-          : sum;
-      }, 0);
-
-    const monthlyExpenses = monthlyExpensesMinor / 100;
-    const monthlyIncome = monthlyIncomeMinor / 100;
-
-    // 6. Fetch Budgets & Compute Remaining Budgets
     const budgets = (await this.budgetsRepository.fetchActiveBudgets(
       currentMonth,
       currentYear,
-    )) as unknown as DashboardBudget[];
+    )) as unknown as SafeToSpendBudgetInput[];
 
-    let totalBudgetedMinor = 0;
-    let remainingBudgetMinorSum = 0;
-
-    for (const b of budgets) {
-      const budgetAmountMinor = Math.round(Number(b.amount || 0) * 100);
-      totalBudgetedMinor += budgetAmountMinor;
-
-      // Spent on user's allocations in this category this month (refunds net off category spend)
-      const rawCategorySpentMinor = transactions
-        .filter(
-          (t) =>
-            (t.type === 'expense' || t.type === 'refund') &&
-            t.category_id === b.category_id &&
-            t.date >= firstDayOfMonthStr,
-        )
-        .reduce((sum, t) => {
-          const myAlloc = allocations.find(
-            (a) => a.transaction_id === t.id && a.user_id === currentUserId,
-          );
-          const allocMinor = Number(myAlloc?.amount_minor || 0);
-          return t.type === 'refund' ? sum - allocMinor : sum + allocMinor;
-        }, 0);
-      const categorySpentMinor = Math.max(0, rawCategorySpentMinor);
-
-      const remainingBudgetMinor = Math.max(
-        0,
-        budgetAmountMinor - categorySpentMinor,
-      );
-      remainingBudgetMinorSum += remainingBudgetMinor;
-    }
-
-    const totalBudgeted = totalBudgetedMinor / 100;
-    const remainingReservedBudgets = remainingBudgetMinorSum / 100;
-
-    // 7. Fetch Recurring Expenses
     const recurring =
-      (await this.transactionsRepository.fetchActiveRecurring()) as unknown as DashboardRecurring[];
+      (await this.transactionsRepository.fetchActiveRecurring()) as unknown as SafeToSpendRecurringInput[];
 
-    const totalRecurring = recurring
-      .filter((r) => r.type === 'expense')
-      .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+    // 4. Compute Safe-to-Spend v2 (Rules F1, F4, F5, F8, F9)
+    const v2 = calculateSafeToSpendV2({
+      viewMode,
+      currentUserId,
+      cycleWindow,
+      accounts,
+      memberships,
+      transactions,
+      allocations,
+      recurringBills: recurring,
+      budgets,
+      minimumSafeBufferMinor,
+      expectedNextPaydayIncomeMinor,
+      plannedSavingsContributionMinor:
+        options.plannedSavingsContributionMinor ?? 0,
+      upcomingDebtPaymentsMinor: options.upcomingDebtPaymentsMinor ?? 0,
+      remainingPlannedExpensesMinor: options.remainingPlannedExpensesMinor ?? 0,
+    });
 
-    // 8. Compute Safe to Spend (Precision Formula)
-    // Safe-to-Spend = Eligible Spending Balances - Remaining Reserved Budgets - Upcoming Bills - User Buffer
-    const safeToSpend =
-      safeToSpendBalance -
-      remainingReservedBudgets -
-      totalRecurring -
-      minimumSafeBuffer;
+    const {
+      totalBalance,
+      safeToSpendBalance,
+      excludedNonSpendableBalance,
+      cycleIncome: monthlyIncome,
+      cycleExpenses: monthlyExpenses,
+      safeToSpendToday: safeToSpend,
+      liquidityMetrics,
+    } = v2;
+    const totalBudgeted = liquidityMetrics.totalBudgeted;
+    const totalRecurring = v2.outstandingBills;
 
-    // 9. Compute Budget Health
-    const spentRatio = totalBudgeted > 0 ? monthlyExpenses / totalBudgeted : 0;
-    const budgetHealth =
-      totalBudgeted > 0
-        ? Math.max(0, Math.min(100, Math.round((1 - spentRatio) * 100)))
-        : 100;
-
-    // 10. Compute Payday Metrics
-    const { daysUntilPayday, paydayProgress, nextPaydayDate } =
-      this.calculatePaydayMetrics(now, paydayDay, paydayWeekendAdjustment);
-
-    // 11. Fetch Recent Transactions
+    // 5. Fetch Recent Transactions
     const recentTransactions = await this.transactionsRepository.getAll({
       limit: 5,
     });
 
-    // 12. Calculate Symmetrical Who-Owes-Who Debt from Reimbursable Splits & Settlements (Rule F3)
-    //     Agreed household responsibilities and personal expenses accrue £0 partner debt.
+    // 6. Calculate Symmetrical Who-Owes-Who Debt from Reimbursable Splits & Settlements (Rule F3)
+    //    Agreed household responsibilities and personal expenses accrue £0 partner debt.
     let expenseContributionBalanceMinor = 0;
 
     for (const tx of transactions) {
@@ -363,17 +291,17 @@ export class DashboardSummaryService {
       partnerName,
     };
 
-    // 13. Generate AI Insights
+    // 7. Generate Insights (100% deterministic & factual by default; optional AI only when explicitly requested)
     const insights: string[] = [];
     const pageInsights: Record<string, string> = {
       accounts:
-        '🏦 Maintain custom savings pots and link accounts securely to track net worth.',
+        'Keep spending accounts separate from protected savings and credit limits for accurate liquidity.',
       budgets:
-        '📊 Set targeted category caps to avoid overspending and enforce monthly savings.',
+        'Track category caps across your cycle without double-counting recurring bills.',
       transactions:
-        '🔍 Monitor recent logs and transaction notes to track splitted balances.',
+        'Review recent spending, refunds, and agreed vs reimbursable household splits.',
       analytics:
-        '📈 Double-chart spending splits Category and Nature values dynamically.',
+        'Compare your spending by category and nature across personal and household views.',
     };
 
     let aiInsightsGenerated = false;
@@ -417,7 +345,7 @@ export class DashboardSummaryService {
           recurring
             ?.map(
               (r) =>
-                `- Bill: £${r.amount} (${r.frequency}), Next due: ${
+                `- Bill: £${r.amount} (${r.frequency || 'monthly'}), Next due: ${
                   r.next_run_date || 'N/A'
                 }`,
             )
@@ -426,14 +354,16 @@ export class DashboardSummaryService {
         const systemPrompt = buildDashboardInsightsPrompt();
 
         const userPrompt = `
-Here is my current financial status:
-- Total cash balance: £${totalBalance.toFixed(2)}
-- Income logged this month: £${monthlyIncome.toFixed(2)}
-- Expenses logged this month: £${monthlyExpenses.toFixed(2)}
-- Safe to Spend balance: £${safeToSpend.toFixed(2)}
-- Budget Health Score: ${budgetHealth}/100
-- Total budgeted for categories: £${totalBudgeted.toFixed(2)}
-- Total recurring bills: £${totalRecurring.toFixed(2)}
+Here is my current financial status (${viewMode} view, ${cycleMode} cycle):
+- Available cash today: £${v2.availableCashToday.toFixed(2)}
+- Committed before payday: £${v2.committedBeforePayday.toFixed(2)}
+- Safe to Spend today: £${v2.safeToSpendToday.toFixed(2)}
+- Projected balance before payday: £${v2.projectedBeforePayday.toFixed(2)}
+- Projected balance after payday: £${v2.projectedAfterPayday.toFixed(2)}
+- Income logged this cycle: £${monthlyIncome.toFixed(2)}
+- Expenses logged this cycle: £${monthlyExpenses.toFixed(2)}
+- Budget utilization: ${liquidityMetrics.budgetUtilizationPercent}% (£${liquidityMetrics.budgetSpent.toFixed(2)} of £${totalBudgeted.toFixed(2)})
+- Unpaid bills before payday: £${totalRecurring.toFixed(2)}
 
 Recent transactions:
 ${formattedTransactions}
@@ -481,70 +411,59 @@ ${formattedBills}
       }
     }
 
-    // Fallback static insights
+    // Factual, calm deterministic insights (Rule F13 — no arbitrary scores, no emojis)
     if (!aiInsightsGenerated) {
       if (accounts.length === 0) {
         insights.push(
-          '🏦 Your command center is ready but empty! Connect your cash or bank accounts to unlock live safe-to-spend tracking.',
+          'Add your spending and savings accounts to see your live Safe to Spend breakdown.',
         );
       } else {
-        if (monthlyIncome === 0 && monthlyExpenses === 0) {
+        if (liquidityMetrics.projectedOverdraftRisk) {
           insights.push(
-            "✨ Clean slate! No monthly expenses or incomes logged for this period yet. Tap '+' on the dashboard to record your first transaction.",
+            `Projected cash before payday on ${cycleWindow.nextPaydayDate} is -£${Math.abs(v2.projectedBeforePayday).toFixed(2)} after £${v2.committedBeforePayday.toFixed(2)} in remaining commitments.`,
           );
-        } else if (monthlyIncome > 0 && monthlyExpenses > 0) {
-          const savings = monthlyIncome - monthlyExpenses;
-          if (savings > 0) {
-            insights.push(
-              `💰 Exceptional saving power! You've retained £${savings.toFixed(
-                2,
-              )} this month.`,
-            );
-          } else {
-            insights.push(
-              "⚠️ Liquidity check: This month's expenses have consumed 100%+ of your recorded income. Try trimming non-essential categories.",
-            );
-          }
+        } else if (!liquidityMetrics.isBufferProtected) {
+          insights.push(
+            `Remaining commitments bring your projected balance £${liquidityMetrics.bufferShortfall.toFixed(2)} below your £${minimumSafeBuffer.toFixed(2)} safety buffer before ${cycleWindow.nextPaydayDate}.`,
+          );
+        } else {
+          insights.push(
+            `You have £${v2.safeToSpendToday.toFixed(2)} safe to spend before ${cycleWindow.nextPaydayDate} with £${v2.committedBeforePayday.toFixed(2)} reserved for remaining commitments.`,
+          );
         }
 
         if (totalBudgeted > 0) {
-          const progressPercent = Math.round(
-            (monthlyExpenses / totalBudgeted) * 100,
+          insights.push(
+            `You have used ${liquidityMetrics.budgetUtilizationPercent}% (£${liquidityMetrics.budgetSpent.toFixed(2)} of £${totalBudgeted.toFixed(2)}) of your category budgets this cycle.`,
           );
-          if (monthlyExpenses > totalBudgeted) {
-            insights.push(
-              `🚨 Budget limit exceeded! You are overspent by £${(
-                monthlyExpenses - totalBudgeted
-              ).toFixed(2)} across your limit caps.`,
-            );
-          } else if (monthlyExpenses > totalBudgeted * 0.8) {
-            insights.push(
-              `⚠️ Caution: Monthly spending has consumed ${progressPercent}% of your total allocated category budgets.`,
-            );
-          }
+        } else if (monthlyIncome === 0 && monthlyExpenses === 0) {
+          insights.push(
+            'No income or expenses have been recorded in the current cycle yet.',
+          );
         }
 
-        if (totalBalance > 0) {
-          if (safeToSpend > totalBalance * 0.5) {
-            insights.push(
-              '💪 Safe to Spend is highly liquid! Your future bills and budgets are fully covered.',
-            );
-          } else if (safeToSpend < 0) {
-            insights.push(
-              '⚠️ Liquidity caution: Safe to Spend is negative. High risk of overdrawing against upcoming bills.',
-            );
-          }
+        if (excludedNonSpendableBalance > 0) {
+          insights.push(
+            `£${excludedNonSpendableBalance.toFixed(2)} in savings or protected accounts is excluded from Safe to Spend.`,
+          );
         }
       }
     }
 
     const upcomingBills = recurring
+      .filter(
+        (r) =>
+          r.type === 'expense' &&
+          (viewMode === 'household' ||
+            r.user_id === undefined ||
+            r.user_id === currentUserId),
+      )
       .map((r) => ({
         id: r.id,
         name: r.note || 'Recurring Bill',
         amount: r.amount,
-        dueDate: r.next_run_date,
-        frequency: r.frequency,
+        dueDate: r.next_run_date || '',
+        frequency: r.frequency || 'monthly',
       }))
       .sort(
         (a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime(),
@@ -552,16 +471,28 @@ ${formattedBills}
       .slice(0, 3);
 
     return {
+      viewMode,
+      cycleWindow,
+      // Backwards-compatible summary fields
       totalBalance,
       safeToSpendBalance,
       excludedNonSpendableBalance,
       monthlyIncome,
       monthlyExpenses,
       safeToSpend,
-      budgetHealth,
-      daysUntilPayday,
-      paydayProgress,
-      nextPaydayDate: nextPaydayDate.toISOString().split('T')[0],
+      // Safe-to-Spend v2 — 5 Distinct Metrics + Expandable Breakdown
+      availableCashToday: v2.availableCashToday,
+      committedBeforePayday: v2.committedBeforePayday,
+      safeToSpendToday: v2.safeToSpendToday,
+      projectedBeforePayday: v2.projectedBeforePayday,
+      projectedAfterPayday: v2.projectedAfterPayday,
+      safeToSpendBreakdown: v2.safeToSpendBreakdown,
+      liquidityMetrics,
+      // Payday countdown
+      daysUntilPayday: cycleWindow.daysUntilPayday,
+      paydayProgress: cycleWindow.paydayProgress,
+      nextPaydayDate: cycleWindow.nextPaydayDate,
+      // Insights & lists
       insights,
       pageInsights,
       upcomingBills,

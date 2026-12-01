@@ -10,6 +10,7 @@ import { UserModule } from './user.module';
 import { AccountsModule } from './accounts.module';
 import { TransactionsModule } from './transactions.module';
 import { BudgetsModule } from './budgets.module';
+import { IncomeSourcesModule } from './income-sources.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { BudgetsModule } from './budgets.module';
     AccountsModule,
     TransactionsModule,
     BudgetsModule,
+    IncomeSourcesModule,
   ],
   controllers: [DashboardController],
   providers: [DashboardService, DashboardSummaryService],
