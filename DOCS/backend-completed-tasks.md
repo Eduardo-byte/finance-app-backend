@@ -1617,3 +1617,66 @@ npm run build
 ### Notes / Limitations
 
 - The interactive **Personal ⇄ Household** switcher, 5-metric hero strip, and tap-to-expand **Safe to Spend Breakdown** drawer will be built in **Phase 10, Milestone 10.1** (`SafeToSpendHeroCard.tsx`).
+
+
+---
+
+## 2026-12-02 — Senior-Grade GitHub `README.md` for `finance-app-backend` (Cadence Financial Engine & REST API)
+
+### What Was Changed
+
+- Replaced the stock NestJS boilerplate `/Users/eduardobrito/Desktop/finance-app-backend/README.md` with a portfolio-ready, senior-engineer technical presentation for the **Cadence** NestJS 11 Financial Engine & REST API.
+- Documented the request-scoped RLS Mermaid architecture diagram, integer-pence (`bigint`) accounting principles, PostgreSQL 17 Row-Level Security boundaries, Safe-to-Spend v2 engine, UK Bank Holiday payday shifting, Couples Ledger & non-destructive temporary budgets, full REST API domain summary table, repository structure, local setup & placeholder env reference, and dual-timezone (`UTC` + `Europe/London`) testing gates.
+- Verified strictly zero personal names, zero live Supabase project IDs, zero live Render URLs, and zero secrets appear in `README.md`.
+
+### Why It Was Changed
+
+- Gives the backend repository a crisp, accurate, senior-developer landing page on GitHub when opened by reviewers or open-source contributors, replacing the unmodified NestJS starter template.
+
+### How It Works
+
+- Documentation-only change in `finance-app-backend`; zero runtime API or database behavior changed.
+
+### Files Created
+
+- None
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/README.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Verified all existing backend unit and acceptance tests continue passing unmodified.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+```
+
+### Verification Result
+
+- Backend Jest: **21/21 suites, 167/167 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**.
+- `nest build`: **0 errors**.
+- Privacy/secret scan on `README.md`: **CLEAN**.
+
+### Frontend Impact
+
+- None (documentation-only update on backend; paired with the new `Cadence` mobile branding and `finance-app/README.md`).
+
+### How to Test This in the Frontend
+
+1. Confirm your local or hosted NestJS backend (`npm run start:dev` or live Render) still responds cleanly to the mobile app: open **Cadence** on your phone (or Expo Go), sign in, and confirm **Dashboard**, **Transactions**, and **Money Hub** load with zero errors.
+2. Push `finance-app-backend` to GitHub and open the repository page in your browser — verify the badges, Mermaid layered architecture diagram, API domain table, and local setup instructions render cleanly with zero personal information or secrets exposed.
+
+### Notes / Limitations
+
+- Remember to revoke the old API keys from historical commit `e791345` in Google AI Studio & OpenAI Platform and scrub `.env` from Git history before ever switching `finance-app-backend` back to public.
