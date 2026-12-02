@@ -1917,3 +1917,76 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - **Phase 5 is 100% complete.** Next roadmap milestone is **Phase 6, Milestone 6.1** (`debts` & `debt_payments` schema migration & RLS).
+
+
+---
+
+## 2026-12-02 — Phase 6, Milestone 6.1: `debts` & `debt_payments` Schema Migration, RLS & Shared Validation Constants
+
+### What Was Changed
+
+- Created and applied additive forward migration `supabase/migrations/20261202143000_debts_and_debt_payments.sql` on Supabase Cloud:
+  - Created `public.debts` supporting revolving (`credit_card`, `overdraft`) and fixed-term (`personal_loan`, `vehicle_finance`, `interest_free_instalment`, `bnpl`, `family_loan`, `other`) liabilities, `owner_scope` (`personal | household`), integer-pence balances (`original_amount_minor`, `outstanding_balance_minor`, `credit_limit_minor`, `min_monthly_payment_minor`, `agreed_monthly_payment_minor`, `early_settlement_minor`), basis-point rates (`apr_bps`, `promo_apr_bps`, `transfer_fee_bps`), `promo_expiry_date`, `expected_completion_date`, and `status` (`active | paid_off | transferred | closed`).
+  - Added non-recursive `SECURITY DEFINER` helper `public.can_access_debt(p_debt_id, p_user_id)` and enabled strict PostgreSQL RLS on `public.debts` (`personal` debts strictly hidden from partners; `household` debts visible/updatable by household partners; `DELETE` owner-only).
+  - Created `public.debt_payments` with exact-penny CHECK invariant `principal_minor + interest_minor + fee_minor = total_minor`, `payment_kind` (`scheduled | overpayment | partial | settlement | balance_transfer`), optional `transaction_id` link, and RLS gated via `can_access_debt()`.
+  - Attached deferred FK `planned_events_debt_id_fkey` (`public.planned_events.debt_id → public.debts(id) ON DELETE SET NULL`) + partial index.
+- Created `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/debt-schema.util.ts` with typed enums/sets, `defaultRepaymentStructureForDebtType()`, and `resolveDebtPaymentBreakdown()`.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts-schema-migration.spec.ts` (4 tests) and checked off **Milestone 6.1** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Establishes the exact-penny, RLS-protected liability and repayment persistence layer required by **Milestone 6.2** (`DebtsModule`), **Milestone 6.3** (0% Balance Transfer Simulator), and **Phase 7** (24-month cashflow forecasting where fixed-term loans automatically stop after completion date).
+
+### How It Works
+
+- Personal liabilities stay isolated from linked household partners via PostgreSQL RLS (`owner_scope = 'personal'`), while `debt_payments` inherits access control through `can_access_debt()` and guarantees at the database level that principal + interest + fees always sum exactly to `total_minor`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261202143000_debts_and_debt_payments.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/debt-schema.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts-schema-migration.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/debts-schema-migration.spec.ts` validating all SQL schema constraints, RLS policies, `can_access_debt()`, deferred `planned_events.debt_id` FK, revolving vs fixed-term inference, and integer-pence payment breakdown resolution.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live Supabase Cloud RLS & constraint smoke checks
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **25/25 suites, 198/198 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud RLS & constraint checks: **5/5 PASS** (personal debt hidden from partner, household debt visible while DELETE stays owner-only, partner payment blocked on personal debt & permitted on household debt, Postgres CHECK rejected mismatched payment sums, `planned_events.debt_id` FK `ON DELETE SET NULL` + `debt_payments` cascade verified, zero leftover rows).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive database schema (`public.debts`, `public.debt_payments`) and FK; zero changes to any existing API route or mobile screen.
+
+### How to Test This in the Frontend
+
+1. Launch **Cadence** signed into your account against your live backend (or local `npm run start:dev`).
+2. Pull-to-refresh **Dashboard**, **Money Hub → Accounts**, **Money Hub → Bills**, and **Transactions** — confirm all existing balances, bills, and transactions load cleanly with zero errors after applying the new `debts` migration on Supabase Cloud.
+
+### Notes / Limitations
+
+- Next milestone (**Phase 6, Milestone 6.2**) builds `DebtsModule` (`GET/POST/PUT/DELETE /debts`, `POST /debts/:id/payments`, `POST /debts/:id/mark-paid`, promo payoff calculations, monthly recovered disposable income, and Safe-to-Spend/Calendar integration).
