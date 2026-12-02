@@ -5,6 +5,7 @@ import {
   Put,
   Delete,
   Body,
+  Param,
   Query,
   UseGuards,
   Req,
@@ -13,6 +14,7 @@ import { Request } from 'express';
 import { User } from '@supabase/supabase-js';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { TransactionsService } from 'src/services/transactions.service';
+import type { PayRecurringInput } from 'src/services/transactions.service';
 
 export interface AuthenticatedRequest extends Request {
   user: User;
@@ -65,6 +67,24 @@ export class TransactionsController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.transactionsService.createRecurring(body, req.user.id);
+  }
+
+  @Put('recurring')
+  async updateRecurring(
+    @Query('id') id: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    const recurringId = id || (body?.id as string);
+    return this.transactionsService.updateRecurring(recurringId, body);
+  }
+
+  @Post('recurring/:id/pay')
+  async payRecurring(
+    @Param('id') id: string,
+    @Body() body: PayRecurringInput,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.transactionsService.payRecurring(id, body || {}, req.user.id);
   }
 
   @Delete('recurring')

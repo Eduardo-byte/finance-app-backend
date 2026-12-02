@@ -175,6 +175,116 @@ function isSavingsAccount(account: SafeToSpendAccountInput): boolean {
   return legacyType === 'savings';
 }
 
+export interface AvailableSpendableCashInput {
+  viewMode: DashboardViewMode;
+  currentUserId: string;
+  accounts: SafeToSpendAccountInput[];
+  memberships: SafeToSpendMembershipInput[];
+  transactions: SafeToSpendTransactionInput[];
+}
+
+export interface AvailableSpendableCashResult {
+  totalBalanceMinor: number;
+  eligibleSpendableBalancesMinor: number;
+  excludedNonSpendableBalanceMinor: number;
+  pendingOutflowsMinor: number;
+  pendingInflowsMinor: number;
+  availableCashTodayMinor: number;
+  savingsAccountIds: Set<string>;
+}
+
+/**
+ * Shared single-source-of-truth calculation for liquid spendable cash today
+ * (spendable accounts scaled by ownership minus pending outflows, excluding
+ * emergency funds, savings, investments, credit cards, and credit/overdraft limits).
+ */
+export function computeAvailableSpendableCashMinor(
+  input: AvailableSpendableCashInput,
+): AvailableSpendableCashResult {
+  const { viewMode, currentUserId, accounts, memberships, transactions } =
+    input;
+
+  let totalBalanceMinor = 0;
+  let eligibleSpendableBalancesMinor = 0;
+  let excludedNonSpendableBalanceMinor = 0;
+  const eligibleAccountOwnership = new Map<string, number>();
+  const savingsAccountIds = new Set<string>();
+
+  for (const acc of accounts) {
+    let ownership = 100;
+    if (viewMode === 'personal') {
+      const membership = memberships.find(
+        (m) => m.account_id === acc.id && m.user_id === currentUserId,
+      );
+      if (!membership) continue;
+      ownership = membership.ownership_percentage ?? 100;
+    }
+
+    const allocatedMinor = getAllocatedAccountBalanceMinor(
+      acc.balance_minor,
+      ownership,
+    );
+    totalBalanceMinor += allocatedMinor;
+
+    if (isSavingsAccount(acc)) {
+      savingsAccountIds.add(acc.id);
+    }
+
+    if (isAccountEligibleForSafeToSpend(acc)) {
+      eligibleSpendableBalancesMinor += allocatedMinor;
+      eligibleAccountOwnership.set(acc.id, ownership);
+    } else {
+      excludedNonSpendableBalanceMinor += allocatedMinor;
+    }
+  }
+
+  let pendingOutflowsMinor = 0;
+  let pendingInflowsMinor = 0;
+
+  for (const tx of transactions) {
+    if (tx.status !== 'pending') continue;
+    const sourceOwnership = eligibleAccountOwnership.get(tx.account_id);
+    const txAmountMinor = Math.max(0, Math.round(Number(tx.amount_minor || 0)));
+
+    if (sourceOwnership !== undefined) {
+      const scaled = getAllocatedAccountBalanceMinor(
+        txAmountMinor,
+        sourceOwnership,
+      );
+      if (tx.type === 'expense' || tx.type === 'transfer') {
+        pendingOutflowsMinor += scaled;
+      } else if (tx.type === 'income' || tx.type === 'refund') {
+        pendingInflowsMinor += scaled;
+      }
+    }
+
+    if (tx.type === 'transfer' && tx.transfer_to_account_id) {
+      const destOwnership = eligibleAccountOwnership.get(
+        tx.transfer_to_account_id,
+      );
+      if (destOwnership !== undefined) {
+        pendingInflowsMinor += getAllocatedAccountBalanceMinor(
+          txAmountMinor,
+          destOwnership,
+        );
+      }
+    }
+  }
+
+  const availableCashTodayMinor =
+    eligibleSpendableBalancesMinor - pendingOutflowsMinor + pendingInflowsMinor;
+
+  return {
+    totalBalanceMinor,
+    eligibleSpendableBalancesMinor,
+    excludedNonSpendableBalanceMinor,
+    pendingOutflowsMinor,
+    pendingInflowsMinor,
+    availableCashTodayMinor,
+    savingsAccountIds,
+  };
+}
+
 /**
  * Deterministic Safe-to-Spend v2 engine (Rules F1, F4, F5, F8, F9).
  * - Strictly separates Personal vs Household views.
@@ -217,77 +327,22 @@ export function calculateSafeToSpendV2(
     Math.round(input.remainingPlannedExpensesMinor || 0),
   );
 
-  // 1. Account balances & eligible spending cash (strictly excluding non-spendable accounts & credit/overdraft limits)
-  let totalBalanceMinor = 0;
-  let eligibleSpendableBalancesMinor = 0;
-  let excludedNonSpendableBalanceMinor = 0;
-  const eligibleAccountOwnership = new Map<string, number>();
-  const savingsAccountIds = new Set<string>();
-
-  for (const acc of accounts) {
-    let ownership = 100;
-    if (viewMode === 'personal') {
-      const membership = memberships.find(
-        (m) => m.account_id === acc.id && m.user_id === currentUserId,
-      );
-      if (!membership) continue;
-      ownership = membership.ownership_percentage ?? 100;
-    }
-
-    const allocatedMinor = getAllocatedAccountBalanceMinor(
-      acc.balance_minor,
-      ownership,
-    );
-    totalBalanceMinor += allocatedMinor;
-
-    if (isSavingsAccount(acc)) {
-      savingsAccountIds.add(acc.id);
-    }
-
-    if (isAccountEligibleForSafeToSpend(acc)) {
-      eligibleSpendableBalancesMinor += allocatedMinor;
-      eligibleAccountOwnership.set(acc.id, ownership);
-    } else {
-      excludedNonSpendableBalanceMinor += allocatedMinor;
-    }
-  }
-
-  // 2. Pending transactions on eligible spending accounts (not yet applied to posted account balances)
-  let pendingOutflowsMinor = 0;
-  let pendingInflowsMinor = 0;
-
-  for (const tx of transactions) {
-    if (tx.status !== 'pending') continue;
-    const sourceOwnership = eligibleAccountOwnership.get(tx.account_id);
-    const txAmountMinor = Math.max(0, Math.round(Number(tx.amount_minor || 0)));
-
-    if (sourceOwnership !== undefined) {
-      const scaled = getAllocatedAccountBalanceMinor(
-        txAmountMinor,
-        sourceOwnership,
-      );
-      if (tx.type === 'expense' || tx.type === 'transfer') {
-        pendingOutflowsMinor += scaled;
-      } else if (tx.type === 'income' || tx.type === 'refund') {
-        pendingInflowsMinor += scaled;
-      }
-    }
-
-    if (tx.type === 'transfer' && tx.transfer_to_account_id) {
-      const destOwnership = eligibleAccountOwnership.get(
-        tx.transfer_to_account_id,
-      );
-      if (destOwnership !== undefined) {
-        pendingInflowsMinor += getAllocatedAccountBalanceMinor(
-          txAmountMinor,
-          destOwnership,
-        );
-      }
-    }
-  }
-
-  const availableCashTodayMinor =
-    eligibleSpendableBalancesMinor - pendingOutflowsMinor + pendingInflowsMinor;
+  // 1 & 2. Account balances, eligible spending cash, and pending transactions
+  const {
+    totalBalanceMinor,
+    eligibleSpendableBalancesMinor,
+    excludedNonSpendableBalanceMinor,
+    pendingOutflowsMinor,
+    pendingInflowsMinor,
+    availableCashTodayMinor,
+    savingsAccountIds,
+  } = computeAvailableSpendableCashMinor({
+    viewMode,
+    currentUserId,
+    accounts,
+    memberships,
+    transactions,
+  });
 
   // 3. Posted transactions within current cycle [cycleStartDate, cycleEndDate)
   const allocationsByTxId = new Map<string, SafeToSpendAllocationInput[]>();

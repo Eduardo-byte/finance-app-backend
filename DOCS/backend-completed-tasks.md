@@ -1680,3 +1680,240 @@ npm run build
 ### Notes / Limitations
 
 - Remember to revoke the old API keys from historical commit `e791345` in Google AI Studio & OpenAI Platform and scrub `.env` from Git history before ever switching `finance-app-backend` back to public.
+
+
+---
+
+## 2026-12-02 — Phase 5, Milestone 5.1: `planned_events` Migration, UTC Materialization Engine & Recurring Bill Update/Pay Endpoints
+
+### What Was Changed
+
+- Created and applied additive forward migration `supabase/migrations/20261202114500_planned_events_and_recurring_sharing.sql` on Supabase Cloud:
+  - Created `public.planned_events` supporting all 13 calendar event types (`income`, `direct_debit`, `standing_order`, `bill`, `credit_card_payment`, `loan_repayment`, `planned_shopping`, `fuel`, `holiday`, `one_off`, `savings_contribution`, `promo_expiry`, `loan_completion`), `direction`, `amount_minor >= 0`, `due_date`, `status`, `responsibility_type`, `scope`, unique partial idempotency indexes on `(recurring_id, due_date)` and `(income_source_id, due_date)`, and strict `scope <> 'private'` household RLS (`Rule F6`).
+  - Extended `public.transactions` with `linked_planned_event_id UUID REFERENCES public.planned_events(id) ON DELETE SET NULL` + partial index for 1-to-1 reconciliation audit trails.
+  - Extended `public.recurring_transactions` with `is_shared`, `responsibility_type`, and `event_type` + upgraded household partner RLS so `is_shared = true` bills are visible/updatable by partners while personal bills stay owner-only.
+- Built deterministic UTC calendar materialization utility `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/calendar-materialization.util.ts` (`advanceRecurringDate` with month-end anchor clamping, `resolveEffectiveEventStatus`, `materializeRecurringBillsInRange`, `materializeIncomeSourcesInRange` honoring UK Bank Holidays and manual `next_expected_date` overrides while skipping persisted occurrences per `Rule F8`).
+- Upgraded `TransactionsRepository`, `TransactionsService`, and `TransactionsController`:
+  - Unlocked `getRecurring` from redundant `.eq('user_id', userId)` so PostgreSQL RLS returns own + partner shared bills.
+  - Added `PUT /transactions/recurring` with full validation of `frequency`, `amount > 0`, `next_run_date`, `event_type`, `responsibility_type`, `is_shared`, `is_active`, and account access.
+  - Added `POST /transactions/recurring/:id/pay` which creates a real posted linked transaction (`linked_recurring_id`), advances `next_run_date` (with compensating transaction rollback if advancing fails), reconciles any matching `planned_events` row 1-to-1 to `status = 'paid'`, and stamps `transactions.linked_planned_event_id`.
+- Added unit test suite `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/calendar-materialization.spec.ts` (13 tests) and checked off **Milestone 5.1** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Establishes the database schema, RLS boundaries, recurring/income materialization engine, and 1-to-1 bill payment reconciliation foundation required by `CalendarModule` (Milestones 5.2 & 5.3) and future Bills & Calendar UI (Milestone 11.1) while preventing any double-counting between planned bills and posted transactions (`Rule F8`).
+
+### How It Works
+
+- When a recurring bill is paid via `POST /transactions/recurring/:id/pay`, `TransactionsService` posts the real transaction with `linked_recurring_id`, advances `next_run_date` deterministically in UTC, reconciles any persisted `planned_events` occurrence for that `(recurring_id, due_date)` to `paid`, and links `transactions.linked_planned_event_id`. Safe-to-Spend v2 automatically skips the paid occurrence so commitments are never double-subtracted.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261202114500_planned_events_and_recurring_sharing.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/calendar-materialization.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/calendar-materialization.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/transactions.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/transactions.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/transactions.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/calendar-materialization.spec.ts` (13 tests verifying SQL migration integrity & RLS, UTC `advanceRecurringDate` month-end & leap-year clamping, `resolveEffectiveEventStatus`, `materializeRecurringBillsInRange`, `materializeIncomeSourcesInRange` UK Bank Holiday & manual override handling, and `TransactionsService.updateRecurring` & `payRecurring` with compensating rollback).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP/RLS smoke checks on port 3989 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **22/22 suites, 180/180 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks: **5/5 PASS** (`planned_events` private/shared RLS, `POST/PUT /transactions/recurring` + shared recurring RLS, `POST /transactions/recurring/:id/pay` creating linked posted transaction + `-£30.00` debit + `next_run_date` advance + 1-to-1 `planned_events` reconciliation, Safe-to-Spend paid-bill dedup, and exact balance restoration on cleanup).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- 100% additive and backwards compatible with existing `BillsTab.tsx` (`GET/POST/DELETE /transactions/recurring`), which now returns bills sorted cleanly by `next_run_date` and automatically shows shared partner bills (`is_shared = true`). Edit and one-tap **Mark Paid** UI controls will wire into `PUT /transactions/recurring` and `POST /transactions/recurring/:id/pay` in **Phase 11, Milestone 11.1**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and open **Cadence** on your phone or Expo Go signed in with your account.
+2. Open **Money Hub → Bills** — verify your existing recurring bills load cleanly ordered by upcoming due date without errors.
+3. Tap **+** to create a small temporary recurring bill (e.g., `£5.00`, monthly, due in 3 days), verify it appears in **Money Hub → Bills** and updates **Dashboard** Safe-to-Spend commitments, then delete the temporary bill and confirm your list and **Dashboard** return to normal.
+4. Sign in with your partner's account and open **Money Hub → Bills** — confirm your private recurring bills (`is_shared = false`) do **not** appear in their view.
+
+### Notes / Limitations
+
+- `CalendarModule` CRUD endpoints (`GET/POST/PUT/DELETE /calendar/events`, `POST /calendar/events/:id/reconcile`) and the daily projected balance engine (`GET /calendar/projection`) will be implemented next in **Milestones 5.2 & 5.3**.
+
+
+---
+
+## 2026-12-02 — Phase 5, Milestone 5.2: `CalendarModule` CRUD, Status Lifecycle & 1-to-1 Transaction Reconciliation
+
+### What Was Changed
+
+- Built the full `CalendarModule` vertical slice (`CalendarRepository`, `CalendarService`, `CalendarController`, `CalendarModule`) and wired it into `AppModule`:
+  - `GET /calendar/events?from=&to=&view=personal|household&status=&event_type=&include_materialized=`: merges persisted `planned_events` with virtual recurring bill and UK Bank Holiday income projections (`materializeRecurringBillsInRange`, `materializeIncomeSourcesInRange`), deterministically resolves live statuses (`planned` → `due` / `overdue`), skips already-persisted occurrences (`Rule F8`), and enforces strict Personal vs Household isolation (`Rules F4 & F6`).
+  - `POST /calendar/events`: creates future planned expenses, income expectations, transfers, or milestones (`promo_expiry`, `loan_completion`) across all 13 event types **without prematurely creating posted transactions or mutating account balances**.
+  - `PUT /calendar/events` & `PUT /calendar/events/:id`: supports full status lifecycle updates (`planned | due | paid | overdue | cancelled | skipped`) and automatically unlinks `reconciled_transaction_id` & `transactions.linked_planned_event_id` when a paid event is reverted.
+  - `DELETE /calendar/events` & `DELETE /calendar/events/:id`: owner-enforced deletion that clears any linked transaction pointer.
+  - `POST /calendar/events/:id/reconcile`: enforces strict **1-to-1** planned-event ↔ posted-transaction reconciliation in two modes:
+    - **Mode A (`transaction_id`):** links an existing posted transaction (`400` on pending/cancelled, `409` on cross-reconciliation conflict, idempotent `alreadyReconciled: true` on duplicate same-tx call), marks event `paid`, stamps `transactions.linked_planned_event_id`, and advances any matching recurring bill's `next_run_date`.
+    - **Mode B (`create_transaction: true`):** creates the real posted transaction via `TransactionsService.create(...)`, marks the event `paid`, and links both 1-to-1 with compensating rollback on error.
+- Added comprehensive unit test suite `test/unit/calendar-events.spec.ts` (10 tests) and checked off **Milestone 5.2** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Provides the complete Financial Calendar event management and 1-to-1 reconciliation API required by Milestone 5.3's daily projected balance engine and Phase 11's `BillsAndCalendarTab.tsx` UI, ensuring future planned expenses never distort real balances and paid events are never double-counted.
+
+### How It Works
+
+- Persisted `planned_events` rows live alongside dynamically projected virtual occurrences from active recurring bills and income sources; reconciling an event binds `planned_events.reconciled_transaction_id` and `transactions.linked_planned_event_id` 1-to-1 so both Safe-to-Spend and Calendar views treat the obligation as settled cleanly.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/calendar.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/calendar.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/calendar.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/calendar.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/calendar-events.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/calendar-events.spec.ts` (10 tests covering `createEvent` zero-balance-mutation & smart defaults, merged `getEvents` deduplication & Personal view isolation, `updateEvent` unlinking on status revert, `deleteEvent`, Mode A & Mode B 1-to-1 `reconcileEvent`, idempotency, `400`/`409` guards, and compensating rollback).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP/RLS smoke checks on port 3988 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **23/23 suites, 190/190 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks: **5/5 PASS** (`POST /calendar/events` with `£0.00` premature balance impact, Personal vs Household `scope <> 'private'` RLS, `PUT /calendar/events/:id` status transitions, Mode A 1-to-1 link + idempotency + `409` duplicate protection, Mode B one-tap reconcile `-£120.00` + exact penny balance restoration on cleanup).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `/calendar/*` routes; zero breaking changes to existing screens. **Phase 11, Milestone 11.1** (`BillsAndCalendarTab.tsx`) will consume `GET/POST/PUT/DELETE /calendar/events` and `POST /calendar/events/:id/reconcile`.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and open **Cadence** signed in with your account.
+2. Open **Dashboard**, **Money Hub → Bills**, and **Transactions** — verify all existing views load cleanly with zero API errors and unchanged balances after `CalendarModule` was added to `AppModule`.
+3. Add and delete a quick `£5.00` test transaction in **Transactions** and verify **Dashboard** updates and restores accurately (confirming existing transaction flows remain unaffected by `linked_planned_event_id` and `CalendarModule`).
+
+### Notes / Limitations
+
+- Next milestone (**Phase 5, Milestone 5.3**) adds `GET /calendar/projection?from=&to=&view=personal|household` computing day-by-day projected balances and `belowBuffer` / `isNegative` warning flags.
+
+
+---
+
+## 2026-12-02 — Phase 5, Milestone 5.3: Daily Projected Balance Engine & Low/Negative Buffer Highlights (Completes Phase 5)
+
+### What Was Changed
+
+- Extracted shared `computeAvailableSpendableCashMinor()` in `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/safe-to-spend.util.ts` so `DashboardSummaryService` and `CalendarService` share a single source of truth for spendable cash (excluding savings/emergency/credit/investment accounts, respecting Personal 50/50 joint splits vs Household totals, and deducting pending outflows).
+- Built pure deterministic UTC integer-pence daily projection engine `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/calendar-projection.util.ts` (`calculateDailyCalendarProjection`, `getEventCashflowDeltaMinor`, `MAX_CALENDAR_PROJECTION_DAYS = 366`):
+  - Walks every UTC date in `[from, to]` carrying forward open pre-window cashflows in `[today, from)` when `from > today`.
+  - Contributes `0` additional cashflow for `paid`, `cancelled`, `skipped`, `milestone`, and `transfer` events so settled bills are never double-counted (`Rule F8`).
+  - Flags `belowBuffer` (`projectedBalanceMinor < minimumSafeBufferMinor`) and `isNegative` (`projectedBalanceMinor < 0`) per day and reports `lowestBalance`/`lowestBalanceDate`, `firstBelowBufferDate`, `firstNegativeBalanceDate`, `overdueUnpaidMinor`/`overdueUnpaidCount`, and scheduled inflow/outflow totals.
+- Wired `GET /calendar/projection?from=&to=&view=personal|household` into `CalendarModule` (importing `AccountsModule` & `UserModule`), `CalendarService.getProjection`, and `CalendarController`.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/calendar.service.spec.ts` (4 comprehensive tests) and checked off **Milestone 5.3** (completing all of **Phase 5**) in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Gives users forward day-by-day visibility into upcoming cash crunches, low-buffer warnings, and negative-balance risks before payday, while keeping projected balances anchored to the exact same spendable cash number shown on the Dashboard.
+
+### How It Works
+
+- `CalendarService.getProjection()` computes starting spendable cash via `computeAvailableSpendableCashMinor()`, loads the user's `minimum_safe_buffer`, merges persisted and materialized recurring/income events across `[min(from, today), to]`, and delegates to `calculateDailyCalendarProjection()` to produce exact integer-pence daily balances and warning flags.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/calendar-projection.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/calendar.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/safe-to-spend.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/calendar.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/calendar.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/calendar.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/calendar.service.spec.ts` verifying daily running balances, low-buffer/negative threshold flags, payday recovery, zero double-counting on paid/skipped/milestone events, pre-window carry-forward, overdue tracking, non-spendable account exclusion, pending outflow deduction, Personal vs Household parity, and query validation.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP smoke checks on port 3987 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **24/24 suites, 194/194 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP smoke checks: **4/4 PASS** (Personal & Household `startingBalance` matched Dashboard `availableCashToday` to the exact penny, large future outflow triggered exact `belowBuffer` + `isNegative` flags on `2026-12-08+`, invalid query params returned `400`, and cleanup restored baseline cleanly).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `GET /calendar/projection` endpoint; zero breaking changes to existing screens. **Phase 11, Milestone 11.1** (`BillsAndCalendarTab.tsx`) will render this day-by-day balance timeline and low-buffer alerts.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and launch **Cadence** signed into your account.
+2. Open **Dashboard** and pull-to-refresh — verify **Safe to Spend** and **Total Balance** remain exact and load cleanly after extracting the shared `computeAvailableSpendableCashMinor()` helper.
+3. Open **Money Hub → Accounts** and **Money Hub → Bills** — confirm spendable vs savings/emergency accounts and recurring bills continue displaying cleanly with zero errors.
+
+### Notes / Limitations
+
+- **Phase 5 is 100% complete.** Next roadmap milestone is **Phase 6, Milestone 6.1** (`debts` & `debt_payments` schema migration & RLS).

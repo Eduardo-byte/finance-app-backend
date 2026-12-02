@@ -3,8 +3,18 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
+import {
+  ReconciledPlannedEventRecord,
+  RecurringTransactionRecord,
+  TransactionsRepository,
+} from 'src/repositories/transactions.repository';
 import { UserRepository } from 'src/repositories/user.repository';
+import {
+  advanceRecurringDate,
+  VALID_PLANNED_EVENT_TYPES,
+  VALID_RECURRING_FREQUENCIES,
+} from 'src/utils/calendar-materialization.util';
+import { formatUtcDate, parseUtcDate } from 'src/utils/payday-cycle.util';
 import {
   AllocationInput,
   AllocationMinorRow,
@@ -13,6 +23,26 @@ import {
   scaleExistingAllocations,
   toPositiveMinorUnits,
 } from 'src/utils/transaction-splits.util';
+
+export interface PayRecurringInput {
+  amount?: number;
+  account_id?: string;
+  date?: string;
+  note?: string;
+  responsibility_type?: string;
+  scope?: string;
+  allocation_mode?: string;
+  allocations?: AllocationInput[];
+  paid_by_id?: string | null;
+}
+
+export interface PayRecurringResponse {
+  transaction: Record<string, unknown>;
+  recurring: RecurringTransactionRecord;
+  reconciledPlannedEvent: ReconciledPlannedEventRecord | null;
+}
+
+const VALID_RECURRING_TYPES = new Set(['expense', 'income']);
 
 const VALID_RESPONSIBILITY_TYPES = new Set([
   'personal',
@@ -442,6 +472,78 @@ export class TransactionsService {
     return this.transactionsRepository.delete(id, userId);
   }
 
+  private validateRecurringPayload(body: Record<string, unknown>): void {
+    if (body.amount !== undefined) {
+      const parsed = Number(body.amount);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new BadRequestException(
+          'Recurring bill amount must be a positive number.',
+        );
+      }
+    }
+
+    if (body.frequency !== undefined) {
+      if (
+        typeof body.frequency !== 'string' ||
+        !VALID_RECURRING_FREQUENCIES.has(body.frequency.toLowerCase())
+      ) {
+        throw new BadRequestException(
+          'Invalid frequency. Expected daily, weekly, biweekly, monthly, or yearly.',
+        );
+      }
+    }
+
+    if (body.next_run_date !== undefined) {
+      if (
+        typeof body.next_run_date !== 'string' ||
+        !parseUtcDate(body.next_run_date)
+      ) {
+        throw new BadRequestException(
+          'Invalid next_run_date. Expected YYYY-MM-DD.',
+        );
+      }
+    }
+
+    if (body.type !== undefined) {
+      if (
+        typeof body.type !== 'string' ||
+        !VALID_RECURRING_TYPES.has(body.type)
+      ) {
+        throw new BadRequestException(
+          'Invalid recurring type. Expected expense or income.',
+        );
+      }
+    }
+
+    if (body.responsibility_type !== undefined) {
+      if (
+        typeof body.responsibility_type !== 'string' ||
+        !VALID_RESPONSIBILITY_TYPES.has(body.responsibility_type)
+      ) {
+        throw new BadRequestException(
+          'Invalid responsibility_type. Expected personal, agreed_responsibility, or reimbursable_split.',
+        );
+      }
+    }
+
+    if (body.event_type !== undefined) {
+      if (
+        typeof body.event_type !== 'string' ||
+        !VALID_PLANNED_EVENT_TYPES.has(body.event_type)
+      ) {
+        throw new BadRequestException('Invalid event_type for recurring bill.');
+      }
+    }
+
+    if (body.is_shared !== undefined && typeof body.is_shared !== 'boolean') {
+      throw new BadRequestException('is_shared must be a boolean.');
+    }
+
+    if (body.is_active !== undefined && typeof body.is_active !== 'boolean') {
+      throw new BadRequestException('is_active must be a boolean.');
+    }
+  }
+
   async getRecurring(userId: string): Promise<Record<string, unknown>[]> {
     return this.transactionsRepository.getRecurring(userId);
   }
@@ -450,7 +552,171 @@ export class TransactionsService {
     body: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {
+    this.validateRecurringPayload(body);
+
+    if (typeof body.account_id === 'string' && body.account_id.trim()) {
+      const account = await this.transactionsRepository.findAccountSummaryById(
+        body.account_id.trim(),
+      );
+      if (!account) {
+        throw new NotFoundException('Account not found or inaccessible.');
+      }
+    }
+
     return this.transactionsRepository.createRecurring(body, userId);
+  }
+
+  async updateRecurring(
+    id: string,
+    body: Record<string, unknown>,
+  ): Promise<RecurringTransactionRecord> {
+    if (!id || !id.trim()) {
+      throw new BadRequestException('Recurring bill id is required.');
+    }
+
+    this.validateRecurringPayload(body);
+
+    const existing = await this.transactionsRepository.findRecurringById(id);
+    if (!existing) {
+      throw new NotFoundException(
+        'Recurring bill not found or permission denied',
+      );
+    }
+
+    if (
+      typeof body.account_id === 'string' &&
+      body.account_id.trim() &&
+      body.account_id.trim() !== existing.account_id
+    ) {
+      const account = await this.transactionsRepository.findAccountSummaryById(
+        body.account_id.trim(),
+      );
+      if (!account) {
+        throw new NotFoundException('Account not found or inaccessible.');
+      }
+    }
+
+    const updatePayload: Record<string, unknown> = { ...body };
+    delete updatePayload.id;
+    delete updatePayload.user_id;
+    if (typeof updatePayload.frequency === 'string') {
+      updatePayload.frequency = updatePayload.frequency.toLowerCase();
+    }
+
+    if (Object.keys(updatePayload).length === 0) {
+      return existing;
+    }
+
+    return this.transactionsRepository.updateRecurring(id, updatePayload);
+  }
+
+  async payRecurring(
+    id: string,
+    body: PayRecurringInput,
+    userId: string,
+  ): Promise<PayRecurringResponse> {
+    if (!id || !id.trim()) {
+      throw new BadRequestException('Recurring bill id is required.');
+    }
+
+    const bill = await this.transactionsRepository.findRecurringById(id);
+    if (!bill) {
+      throw new NotFoundException(
+        'Recurring bill not found or permission denied',
+      );
+    }
+
+    const paymentAmount =
+      body.amount !== undefined ? Number(body.amount) : Number(bill.amount);
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+      throw new BadRequestException(
+        'Payment amount must be a positive number.',
+      );
+    }
+
+    const paymentDate =
+      typeof body.date === 'string' && body.date.trim()
+        ? body.date.trim()
+        : formatUtcDate(new Date());
+    if (!parseUtcDate(paymentDate)) {
+      throw new BadRequestException(
+        'Invalid payment date. Expected YYYY-MM-DD.',
+      );
+    }
+
+    const paymentAccountId =
+      typeof body.account_id === 'string' && body.account_id.trim()
+        ? body.account_id.trim()
+        : bill.account_id;
+
+    const responsibilityType =
+      body.responsibility_type ?? bill.responsibility_type ?? 'personal';
+    const scope = body.scope ?? (bill.is_shared ? 'shared' : 'private');
+    const note = body.note !== undefined ? body.note : bill.note;
+
+    const txPayload: Record<string, unknown> = {
+      account_id: paymentAccountId,
+      category_id: bill.category_id ?? null,
+      amount: paymentAmount,
+      type: bill.type || 'expense',
+      expense_nature: bill.expense_nature || 'recurring',
+      note,
+      date: paymentDate,
+      status: 'posted',
+      responsibility_type: responsibilityType,
+      scope,
+      linked_recurring_id: bill.id,
+    };
+
+    if (body.allocation_mode !== undefined) {
+      txPayload.allocation_mode = body.allocation_mode;
+    }
+    if (body.allocations !== undefined) {
+      txPayload.allocations = body.allocations;
+    }
+    if ('paid_by_id' in body) {
+      txPayload.paid_by_id = body.paid_by_id;
+    }
+
+    const createdTx = await this.create(txPayload, userId);
+    const createdTxId = String(createdTx.id);
+    const previousDueDate = bill.next_run_date;
+    const nextRunDate = advanceRecurringDate(previousDueDate, bill.frequency);
+
+    let updatedRecurring: RecurringTransactionRecord;
+    try {
+      updatedRecurring = await this.transactionsRepository.updateRecurring(
+        bill.id,
+        { next_run_date: nextRunDate },
+      );
+    } catch (err) {
+      // Compensating rollback so paying a bill never leaves an orphaned transaction
+      await this.transactionsRepository
+        .delete(createdTxId, userId)
+        .catch(() => undefined);
+      throw err;
+    }
+
+    const reconciledPlannedEvent =
+      await this.transactionsRepository.reconcileMatchingPlannedEvent(
+        bill.id,
+        previousDueDate,
+        createdTxId,
+      );
+
+    if (reconciledPlannedEvent) {
+      await this.transactionsRepository.linkTransactionToPlannedEvent(
+        createdTxId,
+        reconciledPlannedEvent.id,
+      );
+      createdTx.linked_planned_event_id = reconciledPlannedEvent.id;
+    }
+
+    return {
+      transaction: createdTx,
+      recurring: updatedRecurring,
+      reconciledPlannedEvent,
+    };
   }
 
   async deleteRecurring(
