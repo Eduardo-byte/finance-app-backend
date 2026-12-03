@@ -1990,3 +1990,89 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next milestone (**Phase 6, Milestone 6.2**) builds `DebtsModule` (`GET/POST/PUT/DELETE /debts`, `POST /debts/:id/payments`, `POST /debts/:id/mark-paid`, promo payoff calculations, monthly recovered disposable income, and Safe-to-Spend/Calendar integration).
+
+
+---
+
+## 2026-12-03 — Phase 6, Milestone 6.2: `DebtsModule` Calculations, Payoff Milestones, Repayment Recording & Dashboard/Calendar Integration
+
+### What Was Changed
+
+- Built pure deterministic integer-pence debt calculation & materialization engine `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/debt-calculations.util.ts`:
+  - `calculateDebtMetrics()`: computes 0%/promotional payoff requirements (`requiredMonthlyToClearPromoMinor`, `remainingBalanceAtPromoExpiryMinor`, `willClearBeforePromoExpiry`, `90d/60d/30d/7d` warning windows — never assuming minimum payments clear promo balances), month-by-month amortization across promo-to-standard APR transitions with under-interest trap detection (`isPaymentInsufficientForInterest`), credit utilization, remaining months, projected payoff dates, estimated total interest, and `monthlyDisposableRecoveredMinor`.
+  - `calculateDebtPortfolioSummary()`: computes Personal vs Household isolated totals (`totalOutstanding`, `revolvingOutstanding`, `fixedTermOutstanding`, `monthlyDebtCommitments`, `totalEstimatedInterest`), sorted `upcomingPromoDeadlines[]`, and sorted `upcomingPayoffMilestones[]`.
+  - `calculateUpcomingDebtPaymentsBeforePaydayMinor()`: sums unpaid active debt commitments due before payday while skipping debts already paid in the current cycle (`Rule F8`).
+  - `materializeDebtEventsInRange()`: projects monthly `credit_card_payment`/`loan_repayment` outflows (automatically stopping fixed-term loans after `expected_completion_date`), `promo_expiry` milestones, and `loan_completion` milestones into Financial Calendar without duplicating persisted `planned_events`.
+- Built the complete `DebtsModule` vertical slice (`DebtsRepository`, `DebtsService`, `DebtsController`, `DebtsModule`, wired into `AppModule`):
+  - `GET /debts?view=personal|household&status=`, `GET /debts/summary?view=personal|household`, `GET /debts/:id` (with full `payments[]` history), `POST /debts`, `PUT /debts` / `PUT /debts/:id`, `DELETE /debts` / `DELETE /debts/:id`.
+  - `POST /debts/:id/payments`: records partial, scheduled, overpayment, settlement, or balance_transfer payments with exact-penny `resolveDebtPaymentBreakdown()`, optionally debits a bank account as a posted `type: 'transfer'` transaction (so principal repayments never inflate consumption spending or analytics), updates `outstanding_balance_minor` / auto-marks `paid_off`, and performs compensating rollback on error.
+  - `POST /debts/:id/mark-paid`: sets `status = 'paid_off'` and `outstanding_balance_minor = 0` while strictly preserving the full historical debt and `debt_payments` trail.
+- Wired `DebtsModule` into `DashboardModule` / `DashboardSummaryService` (auto-computing unpaid `upcomingDebtPaymentsMinor` for Safe-to-Spend v2 and returning `debtSummary`) and `CalendarModule` / `CalendarService` (materializing debt payments, promo expiries, and loan completions into `/calendar/events` and `/calendar/projection`).
+- Added unit test suite `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts.service.spec.ts` (8 tests) and checked off **Milestone 6.2** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Gives users honest visibility into total debt, 0% promotional cliff risks, exact payoff dates, monthly cashflow recovered as loans finish, and accurate Safe-to-Spend / Financial Calendar projections without distorting consumption spending metrics.
+
+### How It Works
+
+- Debt repayments linked to a bank account post a `type: 'transfer'` transaction so checking cash decreases accurately while consumption spending stays untouched; Dashboard Safe-to-Spend deducts only unpaid debts due before next payday, and Calendar automatically projects repayments until each fixed-term loan's `expected_completion_date`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/debt-calculations.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/debts.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/debts.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/debts.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/debts.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/dashboard.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard-summary.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/calendar.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/calendar.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/debts.service.spec.ts` covering 0% promo cliff math (`£1,200` balance, `£200/mo` required, `£1,020` left under `£30/mo` min, `90/60/30/7`-day warning windows), under-interest revolving trap detection, Section 19 Personal (`+£127.23/mo`) vs Household (`+£227.23/mo`) payoff recovery, Safe-to-Spend cycle deduplication, Calendar debt/promo/completion materialization with fixed-term cutoff, non-consumption `type: 'transfer'` payment recording with rollback, and `markPaidOff` history retention.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP/RLS smoke checks on port 3986 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **26/26 suites, 206/206 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks: **5/5 PASS** (`POST /debts` + 0% promo payoff calculator + Personal/Household RLS, `POST /debts/:id/payments` reducing balance `£1,200 → £1,100` & debiting checking `-£100` with `£0.00` consumption inflation, Calendar `promo_expiry`/`loan_completion` materialization + Dashboard `debtSummary`, `POST /debts/:id/mark-paid` preserving full payment history, and exact penny restoration on cleanup).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Backwards-compatible additive `debtSummary` field on `/dashboard/summary` and new `/debts/*` routes; zero breaking changes to existing screens. **Phase 11, Milestone 11.2** (`DebtsTab.tsx`) will render the full Debts UI.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard** — verify **Safe to Spend**, **Total Balance**, **Monthly Expenses**, and **Insights** load cleanly with zero error banners after wiring `DebtsRepository` into `DashboardSummaryService`.
+3. Browse **Money Hub → Accounts**, **Money Hub → Bills**, and **Transactions** — confirm all accounts, recurring bills, and transactions load cleanly without regressions.
+
+### Notes / Limitations
+
+- Next milestone (**Phase 6, Milestone 6.3**) builds the deterministic **0% Balance Transfer Simulator** (`POST /debts/simulate-balance-transfer`) and `test/unit/debts-and-transfer.spec.ts` to complete all of **Phase 6**.

@@ -11,6 +11,7 @@ import {
   CreatePlannedEventInsert,
   PlannedEventRecord,
 } from 'src/repositories/calendar.repository';
+import { DebtsRepository } from 'src/repositories/debts.repository';
 import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { UserRepository } from 'src/repositories/user.repository';
@@ -36,6 +37,10 @@ import {
   CalendarProjectionResult,
   MAX_CALENDAR_PROJECTION_DAYS,
 } from 'src/utils/calendar-projection.util';
+import {
+  MaterializedDebtPlannedEvent,
+  materializeDebtEventsInRange,
+} from 'src/utils/debt-calculations.util';
 import {
   addUtcDays,
   formatUtcDate,
@@ -164,6 +169,7 @@ export class CalendarService {
     private readonly incomeSourcesRepository: IncomeSourcesRepository,
     @Optional() private readonly accountsRepository?: AccountsRepository,
     @Optional() private readonly userRepository?: UserRepository,
+    @Optional() private readonly debtsRepository?: DebtsRepository,
   ) {}
 
   private toResponse(
@@ -203,7 +209,7 @@ export class CalendarService {
   }
 
   private virtualToResponse(
-    event: MaterializedPlannedEvent,
+    event: MaterializedPlannedEvent | MaterializedDebtPlannedEvent,
   ): CalendarEventResponse {
     return {
       id: event.id,
@@ -215,7 +221,7 @@ export class CalendarService {
       category_name: null,
       recurring_id: event.recurring_id,
       income_source_id: event.income_source_id,
-      debt_id: null,
+      debt_id: event.debt_id ?? null,
       reconciled_transaction_id: null,
       title: event.title,
       event_type: event.event_type,
@@ -323,9 +329,16 @@ export class CalendarService {
           query.include_materialized === 'true';
 
     if (includeMaterializedFlag && query.from && query.to) {
-      const [recurringRows, incomeSources] = await Promise.all([
+      const [recurringRows, incomeSources, activeDebts] = await Promise.all([
         this.transactionsRepository.getRecurring(userId),
         this.incomeSourcesRepository.getAll(userId, typedView === 'household'),
+        this.debtsRepository
+          ? this.debtsRepository.getAll(
+              userId,
+              typedView === 'household',
+              'active',
+            )
+          : Promise.resolve([]),
       ]);
 
       const scopedRecurring = (
@@ -338,9 +351,15 @@ export class CalendarService {
         typedView === 'personal' ? source.user_id === userId : true,
       );
 
+      const scopedDebts = activeDebts.filter((debt) =>
+        typedView === 'personal' ? debt.user_id === userId : true,
+      );
+
       const existingKeys = persistedRecords.map((record) => ({
         recurring_id: record.recurring_id,
         income_source_id: record.income_source_id,
+        debt_id: record.debt_id,
+        event_type: record.event_type,
         due_date: record.due_date,
       }));
 
@@ -358,8 +377,19 @@ export class CalendarService {
         existingKeys,
         todayDate,
       );
+      const virtualDebts = materializeDebtEventsInRange(
+        scopedDebts,
+        query.from,
+        query.to,
+        existingKeys,
+        todayDate,
+      );
 
-      for (const virtualEvent of [...virtualBills, ...virtualIncome]) {
+      for (const virtualEvent of [
+        ...virtualBills,
+        ...virtualIncome,
+        ...virtualDebts,
+      ]) {
         if (query.event_type && virtualEvent.event_type !== query.event_type) {
           continue;
         }

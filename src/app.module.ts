@@ -20,6 +20,7 @@ import { SettlementsModule } from './module/settlements.module';
 import { IncomeSourcesModule } from './module/income-sources.module';
 import { TemporaryBudgetsModule } from './module/temporary-budgets.module';
 import { CalendarModule } from './module/calendar.module';
+import { DebtsModule } from './module/debts.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -34,6 +35,7 @@ import { DatabaseController } from './controllers/database.controller';
     IncomeSourcesModule,
     TemporaryBudgetsModule,
     CalendarModule,
+    DebtsModule,
     UserModule,
     AccountsModule,
     TransactionsModule,

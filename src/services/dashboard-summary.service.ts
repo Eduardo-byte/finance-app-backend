@@ -7,6 +7,12 @@ import { AccountsRepository } from 'src/repositories/accounts.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { BudgetsRepository } from 'src/repositories/budgets.repository';
 import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
+import { DebtsRepository } from 'src/repositories/debts.repository';
+import {
+  calculateDebtPortfolioSummary,
+  calculateUpcomingDebtPaymentsBeforePaydayMinor,
+} from 'src/utils/debt-calculations.util';
+import { formatUtcDate } from 'src/utils/payday-cycle.util';
 import { normalizeRecurringToMonthlyMinor } from 'src/utils/account-eligibility.util';
 import {
   calculateFinancialCycleWindow,
@@ -61,6 +67,8 @@ export class DashboardSummaryService {
     private readonly aiService: AiService,
     @Optional()
     private readonly incomeSourcesRepository?: IncomeSourcesRepository,
+    @Optional()
+    private readonly debtsRepository?: DebtsRepository,
   ) {
     // Initialized
   }
@@ -199,6 +207,40 @@ export class DashboardSummaryService {
     const recurring =
       (await this.transactionsRepository.fetchActiveRecurring()) as unknown as SafeToSpendRecurringInput[];
 
+    // 3b. Active Debts & Current-Cycle Repayments (Safe-to-Spend v2 integration & dashboard debtSummary)
+    const todayDate = formatUtcDate(now);
+    const activeAndHistoricalDebts = this.debtsRepository
+      ? await this.debtsRepository.getAll(
+          currentUserId,
+          viewMode === 'household',
+        )
+      : [];
+    const cycleDebtPayments = this.debtsRepository
+      ? await this.debtsRepository.getPaymentsSince(cycleWindow.cycleStartDate)
+      : [];
+    const scopedDebts =
+      viewMode === 'personal'
+        ? activeAndHistoricalDebts.filter((d) => d.user_id === currentUserId)
+        : activeAndHistoricalDebts;
+
+    const computedUpcomingDebtPaymentsMinor =
+      options.upcomingDebtPaymentsMinor !== undefined
+        ? options.upcomingDebtPaymentsMinor
+        : calculateUpcomingDebtPaymentsBeforePaydayMinor(
+            scopedDebts,
+            cycleDebtPayments,
+            cycleWindow.cycleStartDate,
+            cycleWindow.nextPaydayDate,
+            todayDate,
+          );
+
+    const portfolioDebtSummary = calculateDebtPortfolioSummary(
+      activeAndHistoricalDebts,
+      viewMode,
+      currentUserId,
+      todayDate,
+    );
+
     // 4. Compute Safe-to-Spend v2 (Rules F1, F4, F5, F8, F9)
     const v2 = calculateSafeToSpendV2({
       viewMode,
@@ -214,7 +256,7 @@ export class DashboardSummaryService {
       expectedNextPaydayIncomeMinor,
       plannedSavingsContributionMinor:
         options.plannedSavingsContributionMinor ?? 0,
-      upcomingDebtPaymentsMinor: options.upcomingDebtPaymentsMinor ?? 0,
+      upcomingDebtPaymentsMinor: computedUpcomingDebtPaymentsMinor,
       remainingPlannedExpensesMinor: options.remainingPlannedExpensesMinor ?? 0,
     });
 
@@ -498,6 +540,13 @@ ${formattedBills}
       upcomingBills,
       recentTransactions,
       partnerDebt,
+      debtSummary: {
+        activeCount: portfolioDebtSummary.activeCount,
+        totalOutstanding: portfolioDebtSummary.totalOutstanding,
+        monthlyDebtCommitments: portfolioDebtSummary.monthlyDebtCommitments,
+        upcomingPromoDeadlines: portfolioDebtSummary.upcomingPromoDeadlines,
+        upcomingPayoffMilestones: portfolioDebtSummary.upcomingPayoffMilestones,
+      },
     };
   }
 

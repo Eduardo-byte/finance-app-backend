@@ -4,6 +4,7 @@ import { CalendarController } from 'src/controllers/calendar.controller';
 import { CalendarRepository } from 'src/repositories/calendar.repository';
 import { CalendarService } from 'src/services/calendar.service';
 import { AccountsModule } from './accounts.module';
+import { DebtsModule } from './debts.module';
 import { IncomeSourcesModule } from './income-sources.module';
 import { SupabaseModule } from './supabase.module';
 import { TransactionsModule } from './transactions.module';
@@ -14,6 +15,7 @@ import { UserModule } from './user.module';
     SupabaseModule,
     AuthModule,
     AccountsModule,
+    DebtsModule,
     UserModule,
     TransactionsModule,
     IncomeSourcesModule,
