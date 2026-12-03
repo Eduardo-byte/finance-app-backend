@@ -2150,3 +2150,93 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - **Phase 6 is 100% complete.** Next roadmap milestone is **Phase 7, Milestone 7.1** (`Savings & Emergency Fund Resilience` migration + `SavingsModule` v2).
+
+
+
+---
+
+## 2026-12-03 — Phase 7, Milestone 7.1: Savings & Emergency Fund Resilience (`SavingsModule` v2)
+
+### What Was Changed
+
+- Created and applied forward Supabase migration `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261203191500_savings_resilience_and_contributions.sql` on live Supabase Cloud (`your-supabase-project-ref`):
+  - Extended `public.saving_goals` with `goal_type` (`emergency_fund | holiday | general | vehicle | annual_mot | christmas | house_deposit | custom`), `monthly_contribution_minor` (`BIGINT >= 0`), `priority` (`INT 1..5`), `linked_account_id`, and `is_protected`, plus safe backfill tagging existing `'Emergency Fund%'` goals as protected emergency funds.
+  - Upgraded `public.saving_goals` partner `SELECT`/`UPDATE` policies to recognize canonical `public.get_household_member_ids(auth.uid())` alongside legacy `are_users_partners(...)`.
+  - Added non-recursive `SECURITY DEFINER` helper `public.can_access_saving_goal(p_goal_id, p_user_id)` and created `public.saving_goal_contributions` (`amount_minor <> 0`, `reason_kind IN ('goal_transfer', 'emergency_use', 'ordinary_spending_cover')`, linked `account_id`/`transaction_id`, indexes, and strict RLS).
+- Built pure UTC integer-pence resilience engine `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/savings-resilience.util.ts` (`calculateSavingsResilience`):
+  - Enforces the exact 3-bucket partition (`protectedSavingsMinor + allocatedSavingsMinor + unallocatedSavingsMinor === totalSavingsMinor`) cleanly across `personal` vs `household` views (`Rule F4`) without double-counting linked accounts.
+  - Computes **Emergency Fund Coverage (months)** and total savings coverage against essential monthly expenses (normalized active recurring expenses, active monthly debt commitments, and non-overlapping essential monthly budgets), plus 3-month and 6-month target & gap amounts.
+  - Compares planned monthly savings contributions vs actual month-to-date net contributions (`contributions - withdrawals`) and detects repeated 90-day emergency or `ordinary_spending_cover` withdrawals (`>= 2` occurrences) with calm, factual, emoji-free `resilienceNotice` copy.
+- Upgraded `SavingsRepository`, `SavingsService`, `SavingsController`, and `SavingsModule`:
+  - Preserved 100% backwards compatibility with existing `GET/POST/PUT/DELETE /savings` payloads while validating new v2 fields and auto-protecting `goal_type = 'emergency_fund'` goals when `is_protected` is omitted.
+  - Added `POST /savings/:id/contribute` and `POST /savings/:id/withdraw` moving cash strictly via internal `type: 'transfer'` transactions (zero consumption expense or fake income inflation) with full compensating rollback on error and over-withdrawal `400` validation.
+  - Added `GET /savings/resilience?view=personal|household` and `GET /savings/:id/contributions`.
+- Wired `@Optional() SavingsRepository` into `DashboardModule` and `DashboardSummaryService` so `GET /dashboard/summary` now returns `emergencyFundMonths` and `savingsResilienceSummary`.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/savings-resilience.spec.ts` (5 comprehensive tests) and checked off **Milestone 7.1** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Separates protected emergency reserves from allocated goals and unallocated savings cash, measures true months of essential runway, logs savings deposits/withdrawals as non-consumption transfers so expense and income charts stay accurate, and surfaces early factual signals when emergency savings are repeatedly tapped to cover ordinary spending.
+
+### How It Works
+
+- `POST /savings/:id/contribute` and `POST /savings/:id/withdraw` write a posted `type: 'transfer'` bank movement when accounts are supplied, log a signed `saving_goal_contributions` audit row, and atomically update `saving_goals.current_amount` (rolling back cleanly if any step fails).
+- `GET /savings/resilience` and `GET /dashboard/summary` evaluate `calculateSavingsResilience()` purely in UTC integer pence from live RLS-scoped accounts, goals, 90-day contribution ledger rows, recurring bills, essential budgets, and active debts.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261203191500_savings_resilience_and_contributions.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/savings-resilience.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/savings-resilience.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/savings.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/savings.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/savings.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/savings.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/dashboard.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/dashboard-summary.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/savings-resilience.spec.ts` (5 tests covering SQL migration schema/RLS definitions, exact 3-bucket Protected + Allocated + Unallocated sum identity, Emergency Fund Coverage months, Personal vs Household isolation, planned vs actual net monthly savings, 90-day repeated emergency-withdrawal detection, internal `type: 'transfer'` contribute/withdraw movements, over-withdrawal `400` guard, and compensating rollback).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP/RLS smoke checks on port 3984 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **28/28 suites, 215/215 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks (port `3984`): **5/5 PASS** (private `emergency_fund` goal auto-protected and hidden from partner with `404` on `/contributions`; `POST /savings/:id/contribute` moved `£100` via internal `type: 'transfer'` with `£0.00` expense inflation on Dashboard; two `ordinary_spending_cover` withdrawals via `POST /savings/:id/withdraw` moved cash with `£0.00` fake income, triggered `repeatedEmergencyWithdrawalDetected: true` on `/savings/resilience` and `/dashboard/summary`, and held exact 3-bucket identity; `£10,000` over-withdrawal rejected with `400`; full teardown restored checking balance to the exact penny `0.00` drift).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive v2 fields on `saving_goals` and `GET /dashboard/summary` (`emergencyFundMonths`, `savingsResilienceSummary`), plus new `/savings/:id/contribute`, `/savings/:id/withdraw`, `/savings/:id/contributions`, and `/savings/resilience` endpoints. Existing **Money Hub → Savings** (`SavingsTab.tsx`) and **Dashboard** screens stay 100% compatible with zero breaking changes; dedicated Emergency Fund runway cards and Contribute/Withdraw modals will be surfaced in **Phase 11, Milestone 11.1**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard** — verify balances, **Safe to Spend**, **Monthly Expenses**, and **Monthly Income** load cleanly with zero error banners after wiring `SavingsRepository` into `DashboardSummaryService`.
+3. Open **Money Hub → Savings** and create a temporary saving goal (e.g., `Emergency Buffer Test`, target `£1,000`), edit its saved amount, and confirm it renders and persists cleanly with the new database columns live on Supabase Cloud.
+4. *(Optional cleanup)* Delete the temporary test goal and verify **Money Hub → Savings** and **Dashboard** refresh cleanly with your original balances untouched.
+
+### Notes / Limitations
+
+- Next roadmap milestone is **Phase 7, Milestone 7.2**: 24-Month Deterministic Cash Flow Forecasting Engine (`ForecastModule` + `test/unit/forecast.service.spec.ts` passing Section 19 Acceptance Checks 5 & 6).

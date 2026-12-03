@@ -12,6 +12,7 @@ import { TransactionsModule } from './transactions.module';
 import { BudgetsModule } from './budgets.module';
 import { IncomeSourcesModule } from './income-sources.module';
 import { DebtsModule } from './debts.module';
+import { SavingsModule } from './savings.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { DebtsModule } from './debts.module';
     BudgetsModule,
     IncomeSourcesModule,
     DebtsModule,
+    SavingsModule,
   ],
   controllers: [DashboardController],
   providers: [DashboardService, DashboardSummaryService],

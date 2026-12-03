@@ -8,14 +8,17 @@ import { TransactionsRepository } from 'src/repositories/transactions.repository
 import { BudgetsRepository } from 'src/repositories/budgets.repository';
 import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
 import { DebtsRepository } from 'src/repositories/debts.repository';
+import { SavingsRepository } from 'src/repositories/savings.repository';
 import {
   calculateDebtPortfolioSummary,
   calculateUpcomingDebtPaymentsBeforePaydayMinor,
 } from 'src/utils/debt-calculations.util';
-import { formatUtcDate } from 'src/utils/payday-cycle.util';
+import { calculateSavingsResilience } from 'src/utils/savings-resilience.util';
 import { normalizeRecurringToMonthlyMinor } from 'src/utils/account-eligibility.util';
 import {
+  addUtcDays,
   calculateFinancialCycleWindow,
+  formatUtcDate,
   parseUtcDate,
   PaydayWeekendAdjustment,
   ReportingCycleMode,
@@ -69,6 +72,8 @@ export class DashboardSummaryService {
     private readonly incomeSourcesRepository?: IncomeSourcesRepository,
     @Optional()
     private readonly debtsRepository?: DebtsRepository,
+    @Optional()
+    private readonly savingsRepository?: SavingsRepository,
   ) {
     // Initialized
   }
@@ -240,6 +245,48 @@ export class DashboardSummaryService {
       currentUserId,
       todayDate,
     );
+
+    // 3c. Savings & Emergency Fund Resilience Summary (PRD Section 5.1 emergencyFundMonths)
+    let savingsResilienceSummary: {
+      totalSavings: number;
+      protectedSavings: number;
+      allocatedSavings: number;
+      unallocatedSavings: number;
+      emergencyFundCoverageMonths: number | null;
+      repeatedEmergencyWithdrawalDetected: boolean;
+      resilienceNotice: string | null;
+    } | null = null;
+
+    if (this.savingsRepository) {
+      const lookbackIso = `${formatUtcDate(addUtcDays(parseUtcDate(todayDate)!, -95))}T00:00:00.000Z`;
+      const [savingGoals, savingContributions] = await Promise.all([
+        this.savingsRepository.getAll(),
+        this.savingsRepository.getContributionsSince(lookbackIso),
+      ]);
+      const resilience = calculateSavingsResilience({
+        viewMode,
+        currentUserId,
+        todayDate,
+        goals: savingGoals,
+        contributions: savingContributions,
+        accounts: accounts,
+        memberships,
+        recurringBills: recurring,
+        budgets: budgets,
+        monthlyDebtCommitmentsMinor:
+          portfolioDebtSummary.monthlyDebtCommitmentsMinor,
+      });
+      savingsResilienceSummary = {
+        totalSavings: resilience.totalSavings,
+        protectedSavings: resilience.protectedSavings,
+        allocatedSavings: resilience.allocatedSavings,
+        unallocatedSavings: resilience.unallocatedSavings,
+        emergencyFundCoverageMonths: resilience.emergencyFundCoverageMonths,
+        repeatedEmergencyWithdrawalDetected:
+          resilience.repeatedEmergencyWithdrawalDetected,
+        resilienceNotice: resilience.resilienceNotice,
+      };
+    }
 
     // 4. Compute Safe-to-Spend v2 (Rules F1, F4, F5, F8, F9)
     const v2 = calculateSafeToSpendV2({
@@ -547,6 +594,9 @@ ${formattedBills}
         upcomingPromoDeadlines: portfolioDebtSummary.upcomingPromoDeadlines,
         upcomingPayoffMilestones: portfolioDebtSummary.upcomingPayoffMilestones,
       },
+      emergencyFundMonths:
+        savingsResilienceSummary?.emergencyFundCoverageMonths ?? null,
+      savingsResilienceSummary,
     };
   }
 
