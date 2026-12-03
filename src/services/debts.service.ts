@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { AccountsRepository } from 'src/repositories/accounts.repository';
 import {
   CreateDebtInsert,
   DebtPaymentRecord,
@@ -11,6 +13,10 @@ import {
 } from 'src/repositories/debts.repository';
 import { TransactionsRepository } from 'src/repositories/transactions.repository';
 import { TransactionsService } from 'src/services/transactions.service';
+import {
+  BalanceTransferSimulationResult,
+  simulateBalanceTransfer,
+} from 'src/utils/balance-transfer-simulator.util';
 import {
   calculateDebtMetrics,
   calculateDebtPortfolioSummary,
@@ -92,6 +98,35 @@ export interface MarkDebtPaidInput {
   from_account_id?: string | null;
 }
 
+export interface SimulateBalanceTransferRequest {
+  debt_id?: string | null;
+  creditor?: string;
+  outstanding_balance?: number;
+  outstanding_balance_minor?: number;
+  current_apr_percent?: number;
+  current_apr_bps?: number;
+  current_promo_apr_percent?: number | null;
+  current_promo_apr_bps?: number | null;
+  current_promo_expiry_date?: string | null;
+  current_monthly_payment?: number;
+  current_monthly_payment_minor?: number;
+  transfer_fee_percent?: number;
+  transfer_fee_bps?: number;
+  new_promo_apr_percent?: number;
+  new_promo_apr_bps?: number;
+  new_promo_months?: number;
+  post_promo_apr_percent?: number | null;
+  post_promo_apr_bps?: number | null;
+  planned_monthly_payment?: number | null;
+  planned_monthly_payment_minor?: number | null;
+  available_savings?: number | null;
+  available_savings_minor?: number | null;
+  protected_emergency_savings?: number | null;
+  protected_emergency_savings_minor?: number | null;
+  monthly_disposable_income?: number | null;
+  monthly_disposable_income_minor?: number | null;
+}
+
 export interface DebtResponse extends DebtRecord {
   linked_account_name: string | null;
   original_amount: number;
@@ -145,6 +180,7 @@ export class DebtsService {
     private readonly debtsRepository: DebtsRepository,
     private readonly transactionsService: TransactionsService,
     private readonly transactionsRepository: TransactionsRepository,
+    @Optional() private readonly accountsRepository?: AccountsRepository,
   ) {}
 
   private toDebtResponse(record: DebtRecord, todayDate: string): DebtResponse {
@@ -1001,5 +1037,209 @@ export class DebtsService {
       payment: null,
       transaction: null,
     };
+  }
+
+  /**
+   * Read-only 0% balance transfer simulator (PRD Milestone 6.3).
+   * Supports hydrating an existing RLS-accessible debt via debt_id OR standalone
+   * hypothetical inputs, without mutating any real database table.
+   */
+  async simulateBalanceTransfer(
+    body: SimulateBalanceTransferRequest,
+    userId: string,
+    now: Date = new Date(),
+  ): Promise<BalanceTransferSimulationResult> {
+    const todayDate = formatUtcDate(now);
+
+    let sourceDebt: DebtRecord | null = null;
+    if (typeof body.debt_id === 'string' && body.debt_id.trim()) {
+      sourceDebt = await this.debtsRepository.findById(body.debt_id.trim());
+      if (!sourceDebt) {
+        throw new NotFoundException('Debt not found or permission denied.');
+      }
+    }
+
+    const rawBalanceMinor =
+      this.parseNonNegativeMinor(
+        body.outstanding_balance_minor,
+        body.outstanding_balance,
+        'outstanding_balance',
+      ) ??
+      (sourceDebt ? Number(sourceDebt.outstanding_balance_minor || 0) : null);
+
+    if (
+      rawBalanceMinor === null ||
+      rawBalanceMinor === undefined ||
+      rawBalanceMinor <= 0
+    ) {
+      throw new BadRequestException(
+        'A positive outstanding_balance (or active debt_id) is required.',
+      );
+    }
+
+    const newPromoMonths = Number(body.new_promo_months);
+    if (
+      !Number.isInteger(newPromoMonths) ||
+      newPromoMonths < 1 ||
+      newPromoMonths > 60
+    ) {
+      throw new BadRequestException(
+        'new_promo_months must be an integer between 1 and 60.',
+      );
+    }
+
+    const transferFeeBps =
+      (this.parseBps(
+        body.transfer_fee_bps,
+        body.transfer_fee_percent,
+        'transfer_fee',
+      ) as number | undefined) ??
+      (sourceDebt?.transfer_fee_bps !== null &&
+      sourceDebt?.transfer_fee_bps !== undefined
+        ? Number(sourceDebt.transfer_fee_bps)
+        : 0);
+
+    const currentAprBps =
+      (this.parseBps(
+        body.current_apr_bps,
+        body.current_apr_percent,
+        'current_apr',
+      ) as number | undefined) ?? (sourceDebt ? Number(sourceDebt.apr_bps) : 0);
+
+    const currentPromoAprBps =
+      body.current_promo_apr_bps !== undefined ||
+      body.current_promo_apr_percent !== undefined
+        ? (this.parseBps(
+            body.current_promo_apr_bps,
+            body.current_promo_apr_percent,
+            'current_promo_apr',
+            true,
+          ) ?? null)
+        : (sourceDebt?.promo_apr_bps ?? null);
+
+    const currentPromoExpiryDate =
+      body.current_promo_expiry_date !== undefined
+        ? (this.parseOptionalDate(
+            body.current_promo_expiry_date,
+            'current_promo_expiry_date',
+          ) ?? null)
+        : (sourceDebt?.promo_expiry_date ?? null);
+
+    const defaultSourcePaymentMinor = sourceDebt
+      ? Number(sourceDebt.agreed_monthly_payment_minor || 0) > 0
+        ? Number(sourceDebt.agreed_monthly_payment_minor)
+        : Number(sourceDebt.min_monthly_payment_minor || 0)
+      : 0;
+
+    const currentMonthlyPaymentMinor =
+      (this.parseNonNegativeMinor(
+        body.current_monthly_payment_minor,
+        body.current_monthly_payment,
+        'current_monthly_payment',
+      ) as number | undefined) ?? defaultSourcePaymentMinor;
+
+    const newPromoAprBps =
+      (this.parseBps(
+        body.new_promo_apr_bps,
+        body.new_promo_apr_percent,
+        'new_promo_apr',
+      ) as number | undefined) ?? 0;
+
+    const postPromoAprBps =
+      this.parseBps(
+        body.post_promo_apr_bps,
+        body.post_promo_apr_percent,
+        'post_promo_apr',
+        true,
+      ) ?? null;
+
+    const plannedMonthlyPaymentMinor =
+      this.parseNonNegativeMinor(
+        body.planned_monthly_payment_minor,
+        body.planned_monthly_payment,
+        'planned_monthly_payment',
+        true,
+      ) ?? null;
+
+    let availableSavingsMinor = this.parseNonNegativeMinor(
+      body.available_savings_minor,
+      body.available_savings,
+      'available_savings',
+      true,
+    );
+    let protectedEmergencySavingsMinor = this.parseNonNegativeMinor(
+      body.protected_emergency_savings_minor,
+      body.protected_emergency_savings,
+      'protected_emergency_savings',
+      true,
+    );
+
+    // Auto-hydrate live savings snapshot (read-only) when caller omitted savings fields
+    if (
+      (availableSavingsMinor === undefined ||
+        protectedEmergencySavingsMinor === undefined) &&
+      this.accountsRepository
+    ) {
+      const accounts =
+        (await this.accountsRepository.fetchAccountsWithBalances()) as unknown as Array<{
+          user_id?: string;
+          is_joint?: boolean;
+          account_purpose?: string | null;
+          type?: string | null;
+          balance_minor?: number | string | null;
+        }>;
+      let liveSavings = 0;
+      let liveEmergency = 0;
+      for (const acc of accounts) {
+        if (acc.user_id !== userId && acc.is_joint !== true) continue;
+        const purpose = String(acc.account_purpose || '').toLowerCase();
+        const legacyType = String(acc.type || '').toLowerCase();
+        const bal = Math.max(0, Math.round(Number(acc.balance_minor || 0)));
+        const share = acc.is_joint === true ? Math.round(bal / 2) : bal;
+
+        if (purpose === 'emergency_fund') {
+          liveSavings += share;
+          liveEmergency += share;
+        } else if (purpose === 'savings' || legacyType === 'savings') {
+          liveSavings += share;
+        }
+      }
+      if (availableSavingsMinor === undefined) {
+        availableSavingsMinor = liveSavings;
+      }
+      if (protectedEmergencySavingsMinor === undefined) {
+        protectedEmergencySavingsMinor = liveEmergency;
+      }
+    }
+
+    const monthlyDisposableIncomeMinor =
+      this.parseNonNegativeMinor(
+        body.monthly_disposable_income_minor,
+        body.monthly_disposable_income,
+        'monthly_disposable_income',
+        true,
+      ) ?? null;
+
+    return simulateBalanceTransfer({
+      debtId: sourceDebt?.id ?? null,
+      creditor:
+        (typeof body.creditor === 'string' && body.creditor.trim()) ||
+        sourceDebt?.creditor ||
+        'Balance Transfer Simulation',
+      outstandingBalanceMinor: rawBalanceMinor,
+      currentAprBps,
+      currentPromoAprBps,
+      currentPromoExpiryDate,
+      currentMonthlyPaymentMinor,
+      transferFeeBps,
+      newPromoAprBps,
+      newPromoMonths,
+      postPromoAprBps,
+      plannedMonthlyPaymentMinor,
+      availableSavingsMinor: availableSavingsMinor ?? 0,
+      protectedEmergencySavingsMinor: protectedEmergencySavingsMinor ?? 0,
+      monthlyDisposableIncomeMinor,
+      todayDate,
+    });
   }
 }

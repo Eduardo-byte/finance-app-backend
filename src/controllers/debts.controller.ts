@@ -22,7 +22,9 @@ import type {
   MarkDebtPaidInput,
   RecordDebtPaymentInput,
   RecordDebtPaymentResponse,
+  SimulateBalanceTransferRequest,
 } from 'src/services/debts.service';
+import type { BalanceTransferSimulationResult } from 'src/utils/balance-transfer-simulator.util';
 import type { DebtPortfolioSummary } from 'src/utils/debt-calculations.util';
 
 export interface AuthenticatedDebtsRequest extends Request {
@@ -62,6 +64,14 @@ export class DebtsController {
     @Req() req: AuthenticatedDebtsRequest,
   ): Promise<DebtResponse> {
     return this.debtsService.create(body ?? {}, req.user.id);
+  }
+
+  @Post('simulate-balance-transfer')
+  async simulateBalanceTransfer(
+    @Body() body: SimulateBalanceTransferRequest,
+    @Req() req: AuthenticatedDebtsRequest,
+  ): Promise<BalanceTransferSimulationResult> {
+    return this.debtsService.simulateBalanceTransfer(body ?? {}, req.user.id);
   }
 
   @Put()

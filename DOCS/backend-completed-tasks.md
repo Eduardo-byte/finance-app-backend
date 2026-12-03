@@ -2076,3 +2076,77 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next milestone (**Phase 6, Milestone 6.3**) builds the deterministic **0% Balance Transfer Simulator** (`POST /debts/simulate-balance-transfer`) and `test/unit/debts-and-transfer.spec.ts` to complete all of **Phase 6**.
+
+
+---
+
+## 2026-12-03 — Phase 6, Milestone 6.3: Deterministic 0% Balance Transfer Simulator (`POST /debts/simulate-balance-transfer`) (Completes Phase 6)
+
+### What Was Changed
+
+- Built pure deterministic integer-pence & basis-point 0% balance transfer simulator `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/balance-transfer-simulator.util.ts` (`simulateBalanceTransfer`):
+  - Computes exact transfer fee (`Math.round(balance * feeBps / 10000)`), new outstanding balance, UTC `newPromoExpiryDate`, exact `requiredMonthlyToClearPromoMinor` (ceiling integer pence), post-promo residual balance & standard-APR interest when underpaying, total estimated cost, `monthlyCashflowDelta`, and `savingsImpact` (`0`).
+  - Produces a complete 4-path side-by-side comparison (`keepCurrentPath`, `balanceTransfer`, `payOffFromSavings` with protected emergency-fund shortfall detection, and `payOffFromMonthlyIncome` over the same target horizon).
+  - Explicitly returns `mutatedRealData: false` and `unconfirmedAssumptions[]` (always warning that new credit card approval and credit limit are not guaranteed per PRD Section 8).
+- Wired `POST /debts/simulate-balance-transfer` into `DebtsModule` (importing `AccountsModule` for read-only live savings/emergency-fund hydration), `DebtsService.simulateBalanceTransfer`, and `DebtsController` — supporting both RLS-guarded `debt_id` hydration and standalone hypothetical simulations with zero DB mutations.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts-and-transfer.spec.ts` (4 comprehensive unit/service tests) and checked off **Milestone 6.3** (completing all of **Phase 6**) in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Enables users to compare 0% balance transfer offers honestly against keeping their current repayment path, paying off from savings (without blindly raiding emergency reserves), or accelerating payments from monthly income — without ever mutating real balances or assuming lender approval.
+
+### How It Works
+
+- `POST /debts/simulate-balance-transfer` loads the RLS-accessible debt (if `debt_id` is passed) and the user's savings/emergency account snapshot read-only, runs `simulateBalanceTransfer()` strictly in integer pence, and returns all four comparison paths alongside explicit `unconfirmedAssumptions[]`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/balance-transfer-simulator.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/debts-and-transfer.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/debts.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/debts.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/debts.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/debts-and-transfer.spec.ts` verifying exact-penny fee/payoff (`£3,000 × 2.9% = £87.00` → `£3,087.00` over `18` months = `£171.50/mo`), 4-way comparison including protected emergency-fund shortfall detection, post-promo cliff exposure when underpaying, mandatory `unconfirmedAssumptions`, `mutatedRealData === false`, read-only `debt_id` hydration, standalone hypothetical mode, `404` RLS isolation, and `400` validation guards.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP/RLS smoke checks on port 3985 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **27/27 suites, 210/210 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks: **4/4 PASS** (live `debt_id` simulation computed exact `£87.00` fee / `£3,087.00` balance / `£171.50/mo` with `unconfirmedAssumptions` and zero DB mutation, partner blocked with `404` on personal `debt_id`, standalone mode & `400` guards verified, clean teardown).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `POST /debts/simulate-balance-transfer` route; zero changes to existing screens. **Phase 11, Milestone 11.2** (`DebtsTab.tsx` Balance Transfer modal) will invoke this endpoint directly.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or push to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub → Accounts**, **Money Hub → Bills**, and **Transactions** — confirm everything loads cleanly with zero error banners after adding `AccountsModule` into `DebtsModule`.
+
+### Notes / Limitations
+
+- **Phase 6 is 100% complete.** Next roadmap milestone is **Phase 7, Milestone 7.1** (`Savings & Emergency Fund Resilience` migration + `SavingsModule` v2).
