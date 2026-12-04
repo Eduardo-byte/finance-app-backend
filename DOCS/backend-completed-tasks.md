@@ -2240,3 +2240,340 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next roadmap milestone is **Phase 7, Milestone 7.2**: 24-Month Deterministic Cash Flow Forecasting Engine (`ForecastModule` + `test/unit/forecast.service.spec.ts` passing Section 19 Acceptance Checks 5 & 6).
+
+
+
+---
+
+## 2026-12-04 — Phase 7, Milestone 7.2: 24-Month Deterministic Cash Flow Forecasting Engine (`ForecastModule`)
+
+### What Was Changed
+
+- Built pure UTC integer-pence forecasting engine `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/forecast.util.ts` (`calculateCashflowForecast`):
+  - Supports **1–36 month** (default **24 months**) monthly and daily projections across explicit `optimistic` (`90%` variable baseline), `expected` (`100%`), and `conservative` (`115%`) assumption modes, plus `assumptionsOverride` hooks prepared for Milestone 7.3 What-If simulations.
+  - Enforces strict **Personal vs Household isolation (`Rule F4` & `Rule F6`)**: Personal view strictly excludes partner salary, partner-paid `agreed_responsibility` rent, and partner-owned debts.
+  - Incorporates exact starting balances (spendable cash via `computeAvailableSpendableCashMinor`, non-double-counted savings balance, and active debt balance), materialized `income_sources`, recurring & planned fixed expenses (including daily recurring bills cleanly beyond 400 occurrences), non-overlapping variable spending baselines (with 90-day historical variable fallback), non-destructive temporary holiday budget overrides (`Rule F11`), internal-transfer savings contributions (`Rule F5`), revolving 0% promo cliffs, and **automatic fixed-term loan repayment stop after `expected_completion_date` (`Rule F10`)**.
+  - Guarantees **0p drift** between daily projections and monthly `closingSpendableBalanceMinor`, emits per-month `milestones[]` (`loan_completion`, `promo_expiry`, `savings_goal_reached`, `cash_shortage`, `below_buffer`), `cashShortages[]`, and an inspectable per-month `derivation[]` ledger.
+- Created `ForecastModule` vertical slice (`src/services/forecast.service.ts`, `src/controllers/forecast.controller.ts`, `src/module/forecast.module.ts`) and registered it in `src/app.module.ts`:
+  - Exposes Auth-guarded `GET /forecast?months=24&view=personal|household&mode=optimistic|expected|conservative&start_date=YYYY-MM-DD&include_daily=true|false&daily_days=N`.
+  - Exports `ForecastService` (including `buildForecastInput`) for upcoming **Milestone 7.3 (`ScenariosModule`)** and **Phase 12 (`AiChatService`)**.
+- Added TDD test suite `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/forecast.service.spec.ts` (6 comprehensive tests verifying **PRD Section 19 Acceptance Checks 5 & 6**) and checked off **Milestone 7.2** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Gives users a transparent, deterministic, exact-penny 24-month trajectory of spendable cash, savings, debt balances, net financial position, upcoming cash shortages, 0% promo cliffs, and post-loan disposable income recovery without black-box scores or AI arithmetic (`Rule F14`).
+
+### How It Works
+
+- `ForecastService` hydrates live RLS-scoped accounts, memberships, transactions, income sources, recurring bills, planned events, latest-month standard budgets, active temporary budget plans, saving goals, active debts, and profile preferences in parallel, then runs `calculateCashflowForecast()` strictly in UTC integer pence.
+- Fixed-term debt ledgers automatically zero out monthly payments after `expected_completion_date`, surfacing exact disposable-income recovery (`+£127.23` Personal vs `+£227.23` Household in Section 19 Acceptance Checks 5 & 6).
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/forecast.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/forecast.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/forecast.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/forecast.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/forecast.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/forecast.service.spec.ts` (6 tests proving PRD Section 19 Acceptance Checks 5 & 6 — standard month `£866.73` / `£1,573.27` / `£873.27` / `£373.27` and August 2027 disposable jump of `+£127.23` Personal vs `+£227.23` Household — plus 24-month balance continuity, `0p` daily/monthly drift, `optimistic | expected | conservative` mode scaling, revolving 0% promo cliffs, temporary holiday overrides, cash shortages, `400` validation guards, and historical variable-spend fallback).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP/RLS smoke checks + teardown on port 3983 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **29/29 suites, 221/221 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks (port `3983`): **4/4 checks + clean teardown PASS** (24-month Personal forecast matched `GET /dashboard/summary` `availableCashToday` to the exact penny with `0p` daily/monthly drift; `optimistic <= expected <= conservative` ordering verified on Household view; live temporary fixed-term debts produced exact `12,723p` Personal vs `22,723p` Household debt drop in August 2027 under RLS; `months=0`, `months=60`, `mode=invalid` rejected with `400`; all temporary debts deleted cleanly).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `GET /forecast` endpoint; zero breaking changes to any existing mobile screen or store. The interactive **24-Month Forecast** tab (`ForecastView.tsx` inside `AnalyticsScreen.tsx`) will consume `GET /forecast` in **Phase 11, Milestone 11.6**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and open **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, and **Analytics** — confirm all screens load cleanly with zero error banners after registering `ForecastModule` in `AppModule`.
+3. *(Optional quick API spot-check)* While signed into the backend, confirm `GET /forecast?months=24&view=personal&mode=expected` returns 24 months with exact starting cash matching your **Dashboard** `Safe to Spend` spendable cash balance. *(Full visual 24-month trajectory & tap-to-inspect monthly derivation UI ships in Phase 11, Milestone 11.6.)*
+
+### Notes / Limitations
+
+- Next roadmap milestone is **Phase 7, Milestone 7.3**: Isolated What-If Scenario Simulator (`public.financial_scenarios` migration + `ScenariosModule` supporting all 13 templates).
+
+
+
+---
+
+## 2026-12-04 — Phase 7, Milestone 7.3: Isolated What-If Scenario Simulator (`ScenariosModule`) (Completes Phase 7)
+
+### What Was Changed
+
+- Created and applied forward Supabase migration `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261204131500_financial_scenarios.sql` on live Supabase Cloud (`your-supabase-project-ref`):
+  - Added `public.financial_scenarios` with `CHECK` constraints across all 13 scenario templates + `composite` (`purchase`, `vehicle`, `phone_finance`, `personal_loan`, `credit_payoff`, `balance_transfer`, `asset_sale`, `savings_change`, `holiday`, `salary_change`, `income_loss`, `unexpected_repair`, `debt_consolidation`, `composite`), `assumptions_mode` (`optimistic | expected | conservative`), `owner_scope` (`personal | household`), `parameters_json`, `converted_at`, `updated_at` trigger, indexes, and strict personal vs household RLS (`Rule F4` & `Rule F6`, owner-only `DELETE`).
+- Extended `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/forecast.util.ts` with backwards-compatible per-month `monthlyOverrides` (`incomeDeltaMinor`, `fixedExpenseDeltaMinor`, `variableExpenseDeltaMinor`, `savingsDeltaMinor`, `savingsDirectDeltaMinor`) and optional future `start_date` on `ForecastDebtInput` so hypothetical future financed debts activate cleanly on their start month.
+- Built pure isolated What-If simulator `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/scenario-simulator.util.ts` (`simulateWhatIfScenario`):
+  - Deep-clones the 24-month `ForecastInput` so caller data and real tables remain strictly untouched (`mutatedRealData: false`, `Rule F11`).
+  - Supports all **13 templates + `composite`**, computes full side-by-side baseline vs scenario comparisons (ending spendable/savings/debt/net-position deltas, interest delta, first-month & average monthly disposable deltas, lowest balance delta, cash shortage introduction/resolution, and per-month `monthlyDeltas[]`), surfaces explicit `unconfirmedAssumptions[]`, and generates a `convertibleActionsPreview[]`.
+- Created `ScenariosModule` vertical slice (`src/repositories/scenarios.repository.ts`, `src/services/scenarios.service.ts`, `src/controllers/scenarios.controller.ts`, `src/module/scenarios.module.ts`) and registered it in `src/app.module.ts`:
+  - Auth-guarded routes: `GET /scenarios`, `GET /scenarios/:id`, `POST /scenarios`, `PUT /scenarios/:id`, `DELETE /scenarios/:id`, `POST /scenarios/simulate` (supports ad-hoc inline payloads or saved `scenario_id`), and `POST /scenarios/:id/convert`.
+  - `POST /scenarios/:id/convert` enforces an explicit `{ confirm: true }` safety gate (`400` otherwise), `409 ConflictException` idempotency guard when `converted_at` is already stamped, and full compensating rollback if any downstream insert fails.
+- Added TDD test suite `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/scenarios.service.spec.ts` covering the SQL migration, all 14 scenario types, and service conversion guards, and checked off **Milestone 7.3** (completing all of **Phase 7**) in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Lets users safely test major financial decisions (sofa/car/phone finance, loans, 0% transfers, payoffs, asset sales, holidays, raises, income loss, unexpected repairs, consolidation, or combined plans) side-by-side against their real 24-month forecast without polluting real records unless explicitly confirmed.
+
+### How It Works
+
+- `ScenariosService.simulate` hydrates the caller's RLS-scoped `ForecastInput` via `ForecastService.buildForecastInput()` and executes `simulateWhatIfScenario()` strictly in memory.
+- Only when the user calls `POST /scenarios/:id/convert` with `{ confirm: true }` does the service materialize concrete `planned_events` and/or `debts` and stamp `converted_at` (with full rollback on error).
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261204131500_financial_scenarios.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/scenario-simulator.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/scenarios.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/scenarios.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/scenarios.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/scenarios.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/scenarios.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/forecast.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/scenarios.service.spec.ts` (5 comprehensive tests verifying SQL migration constraints/RLS, all 13 individual scenario templates + `composite` exact-penny deltas, `mutatedRealData: false`, baseline immutability, `Rule F11` temporary holiday isolation, `{ confirm: true }` `400` gate, `409` idempotency, and compensating rollback).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP/RLS smoke checks + clean teardown on port 3982 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **30/30 suites, 226/226 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks (port `3982`): **4/4 checks + clean teardown PASS** (personal scenario hidden from partner with `404`, household scenario readable by partner with owner-only `DELETE` `404`; `POST /scenarios/simulate` returned `mutatedRealData: false`, exact `-170,000p` ending spendable delta, `2` convertible actions previewed, and zero real DB mutation; `POST /scenarios/:id/convert` rejected missing `confirm: true` with `400`, converted cleanly on `{ confirm: true }` creating 1 real planned event + 1 real debt, blocked duplicate conversion with `409`, and deleted all temporary records cleanly).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `/scenarios` API and `financial_scenarios` table; zero breaking changes to any existing mobile screen. The interactive **What-If Simulator** screen (`WhatIfSimulatorView.tsx` inside `AnalyticsScreen.tsx`) will consume these endpoints in **Phase 11, Milestone 11.6**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, and **Analytics** — confirm everything loads cleanly with live Supabase Cloud balances and zero error banners after registering `ScenariosModule`.
+3. *(Interactive What-If scenario builder, 13 preset templates, side-by-side comparison cards, and `"Convert to Planned Events"` confirmation dialog will be wired in Phase 11, Milestone 11.6.)*
+
+### Notes / Limitations
+
+- **Phase 7 is 100% complete (`27/54` PRD milestones complete — halfway through the master roadmap!).**
+- Next roadmap milestone is **Phase 8, Milestone 8.1**: `statement_imports` & `statement_import_rows` Schema + Extensible Parser Registry (HSBC UK, Chase UK, Revolut UK local CSV/PDF extraction).
+
+
+
+---
+
+## 2026-12-04 — Phase 8, Milestone 8.1: `statement_imports` & `statement_import_rows` Schema + Extensible Local UK Bank Parser Registry
+
+### What Was Changed
+
+- Created and applied forward Supabase migration `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261204145500_statement_imports_schema.sql` on live Supabase Cloud (`your-supabase-project-ref`):
+  - Idempotently ensured `public.transactions.import_fingerprint` and partial unique index `idx_transactions_account_import_fingerprint` (`UNIQUE (account_id, import_fingerprint) WHERE import_fingerprint IS NOT NULL`).
+  - Created `public.statement_imports` (`UNIQUE (account_id, file_hash)` for 100% file-level idempotency, `institution` check across `'hsbc' | 'chase' | 'revolut' | 'generic_csv'`, `file_format` check `'csv' | 'pdf'`, `status` check `'review' | 'confirmed' | 'cancelled'`, reconciliation balance columns, zero raw file storage).
+  - Created non-recursive `SECURITY DEFINER` helper `public.can_access_statement_import(p_import_id, p_user_id)` and `public.statement_import_rows` (signed integer-pence `amount_minor`, `balance_after_minor`, `suggested_type`, `confidence_score 0..100`, `row_status`, deterministic `fingerprint`, and `UNIQUE (import_id, row_index)`) with strict PostgreSQL RLS (`Rule F4`, `Rule F6`, `Rule F12`).
+- Added pure-JS CommonJS `pdf-parse@1.1.4` (`package.json`, zero native binaries, Render Free Tier compatible) wrapped cleanly in `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/pdf-text-extractor.util.ts` (`extractPdfTextLocally`) with Y-coordinate visual table-row reconstruction and uncompressed PDF stream fallback — **100% local in Node.js with zero external AI or third-party upload (`Rule F12`)**.
+- Built extensible `StatementParserRegistry` and concrete UK bank adapters under `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/`:
+  - `statement-parser.types.ts`: `StatementParserAdapter` interface, SHA-256 `computeFileHash()`, occurrence-indexed `computeRowImportFingerprint()` (preserving twin same-day identical charges while colliding 100% on statement re-upload), RFC-4180 `parseCsvRows()`, exact integer-pence `parseUkMoneyToMinor()`, and UTC `parseUkDateToIso()`.
+  - `hsbc-uk.parser.ts`: HSBC UK CSV (headerless 3-column & 4/5-column) and PDF (`BALANCE BROUGHT/CARRIED FORWARD`, date-carried multi-row transactions, `VIS`/`DD`/`SO`/`CR`/`BP`/`ATM`/`)))` codes).
+  - `chase-uk.parser.ts`: Chase UK CSV & PDF (skips `Declined`/`Failed`/`Reverted` rows, reconciles balances).
+  - `revolut-uk.parser.ts`: Revolut UK CSV & PDF (skips `REVERTED`/`FAILED`/`PENDING`, deducts `Fee` into net integer pence for exact `0p` reconciliation, flags non-GBP rows).
+  - `generic-csv.parser.ts`: Generic UK CSV fallback adapter.
+  - `statement-parser.registry.ts` & `index.ts`: Pluggable registry supporting explicit `institution` selection or automatic bank format auto-detection plus exact opening/closing balance reconciliation diff.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-parsers.spec.ts` (6 tests with anonymized HSBC, Chase, Revolut, and Generic CSV & synthetic PDF fixtures) and checked off **Milestone 8.1** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Establishes a privacy-preserving, idempotent UK bank statement import schema and local parser registry ready for **Milestone 8.2** (deterministic classifier, transfer & credit-card repayment deduplication) and **Milestone 8.3** (`ImportsModule` review queue & atomic confirmation API) without ever uploading raw bank statements to external AI providers.
+
+### How It Works
+
+- `StatementParserRegistry.parseStatement()` hashes the raw uploaded buffer (`SHA-256`), extracts text locally in Node (`pdf-parse` for PDFs, RFC-4180 CSV parser for CSVs), selects or auto-detects the bank adapter (`HSBC`, `Chase`, `Revolut`, or `Generic CSV`), parses all amounts in exact integer pence and UTC dates, assigns occurrence-indexed row fingerprints, and reconciles opening vs closing balances.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261204145500_statement_imports_schema.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/statement-parser.types.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/pdf-text-extractor.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/hsbc-uk.parser.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/chase-uk.parser.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/revolut-uk.parser.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/generic-csv.parser.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/statement-parser.registry.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/index.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-parsers.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/package.json`
+- `/Users/eduardobrito/Desktop/finance-app-backend/package-lock.json`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/statement-parsers.spec.ts` (6 tests covering SQL migration constraints/RLS, UK money/date/CSV utilities, HSBC UK headerless CSV & date-carried PDF `0p` reconciliation, Chase UK CSV & PDF declined-row skipping, Revolut UK CSV fee accounting & PDF parsing, Generic UK CSV fallback, twin same-day fingerprint uniqueness, and invalid PDF rejection).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live Supabase Cloud RLS & constraint smoke checks + clean teardown
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **31/31 suites, 232/232 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud RLS & constraint smoke checks: **4/4 checks + clean teardown PASS** (personal import & rows hidden from partner under RLS; `UNIQUE (account_id, file_hash)` rejected duplicate upload with PostgreSQL `23505`; joint account import & rows visible to partner via `can_access_statement_import()` with owner-only `DELETE` enforced; invalid institution & out-of-range confidence score rejected with `23514`; clean teardown left 0 smoke rows).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive database tables and local backend parser utilities; zero breaking changes to any existing mobile screen. The mobile statement import & reconciliation modal (`StatementImportModal.tsx`) will consume the review queue API in **Phase 11, Milestone 11.4** after Milestones 8.2 & 8.3 complete the backend pipeline.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, and **Analytics** — confirm all screens load cleanly with your live balances and zero error banners after applying the `statement_imports` migration on Supabase Cloud.
+3. *(Interactive CSV/PDF bank statement upload & review queue UI wires into `TransactionsScreen` and `AccountsTab` in Phase 11, Milestone 11.4 once Milestones 8.2–8.3 expose the `/imports` API.)*
+
+### Notes / Limitations
+
+- Next roadmap milestone is **Phase 8, Milestone 8.2**: Deterministic Classifier, Transfer/Debt Deduplication & Reconciliation Engine.
+
+
+
+---
+
+## 2026-12-04 — Phase 8, Milestone 8.2: Deterministic Statement Classifier, Transfer/Debt Deduplication & Reconciliation Engine
+
+### What Was Changed
+
+- Built pure deterministic UK merchant normalizer & category matcher `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/merchant-normalizer.util.ts`:
+  - `normalizeUkMerchantName()` strips HSBC/Chase/Revolut payment prefixes (`VIS`, `)))`, `DD`, `SO`, `BP`, `CR`, `TFR`, `CARD PAYMENT TO`, `DIRECT DEBIT TO`), card numbers, store/branch IDs, references, and trailing country codes into clean human-readable UK merchant names.
+  - `suggestCategoryForMerchant()` deterministically maps normalized UK merchants and keywords onto the caller's actual `categories` UUIDs with zero hardcoded IDs.
+- Built pure 7-stage deterministic classifier, deduplicator & balance reconciler `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/statement-classifier.util.ts` (`classifyAndReconcileStatement`):
+  1. **Duplicate & Mirror Deduplication (`Rule F5` & `Rule F12`):** Detects exact `import_fingerprint` collisions (`confidenceScore: 100`), manual same-account duplicates (`±1` day), cross-account **HSBC ↔ Chase ↔ Revolut** internal transfer mirrors (`±2` days, preventing double transfers & fake income), and credit-card statement repayment mirrors (`±3` days, preventing card + checking double-counting).
+  2. **Debt & Credit Card Repayment Detection:** Links card/loan repayments to active `debts` (`suggested_type = 'debt_payment'`, `suggested_debt_id`).
+  3. **Internal Transfer Detection:** Links transfers across HSBC, Chase, Revolut, Lloyds, Monzo, and Savings accounts (`suggested_type = 'transfer'`, `suggested_transfer_account_id`).
+  4. **Refund Detection (`Rule F5`):** Flags merchant refunds (`suggested_type = 'refund'`) and inherits the matching expense category rather than inflating Income.
+  5. **Salary & Income Detection:** Matches active `income_sources` and UK salary/interest/cashback cues (`suggested_type = 'income'`).
+  6. **Recurring Bill, Planned Event & Historical Category Matching:** Links active recurring bills (`matchedRecurringId`), matches open planned events 1-to-1 (`matchedPlannedEventId` ready for Milestone 8.3 confirmation), and reuses historical merchant-to-category memory before falling back to UK keyword rules.
+  7. **Confidence Thresholding (`review_required`) & Balance Reconciliation:** Automatically flags low-confidence (`< 75`), non-GBP, ambiguous transfer/debt, or uncategorized expense rows as `review_required` with plain-English `reviewReasons[]`, and computes exact opening-vs-closing reconciliation (`reconciled | mismatch | unavailable`, `reconciledBalanceDiffMinor`, and per-status/per-type counts).
+- Exported both modules from `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/index.ts`, added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-classifier.spec.ts`, and checked off **Milestone 8.2** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Guarantees bank statement imports never inflate expenses/income with internal transfers, never double-count credit card repayments or previously imported statements, match recurring bills & planned events cleanly, and require human review whenever confidence is low — all 100% locally in Node with zero external AI upload (`Rule F12`).
+
+### How It Works
+
+- `classifyAndReconcileStatement()` takes a `ParsedStatementResult` from Milestone 8.1 plus RLS-scoped accounts, categories, debts, income sources, recurring bills, open planned events, and existing transactions, and produces review-queue-ready `ClassifiedStatementRow[]` and `StatementReconciliationSummary` strictly in integer pence.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/merchant-normalizer.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/statement-classifier.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-classifier.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/statement-parsers/index.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/statement-classifier.spec.ts` (4 comprehensive end-to-end tests verifying UK merchant normalization, full HSBC statement classification with recurring/planned-event/refund/transfer/debt/salary matching & `0p` reconciliation, cross-account HSBC↔Chase transfer & Barclaycard repayment mirror deduplication + exact fingerprint collision, and `review_required` flagging for unknown merchants, ambiguous transfers, non-GBP Revolut rows, and balance mismatches).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **32/32 suites, 236/236 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Pure backend classification engine consumed next by **Milestone 8.3 (`ImportsModule` REST API)** and surfaced in the mobile app in **Phase 11, Milestone 11.4** (`StatementImportModal.tsx`); zero breaking changes to any existing screen.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, and **Analytics** — confirm all screens load cleanly with live balances and zero error banners.
+3. *(Interactive row-by-row review queue, duplicate badges, `review_required` filter, and confirm button wire into `StatementImportModal.tsx` in Phase 11, Milestone 11.4 right after Milestone 8.3 exposes the `/imports` endpoints.)*
+
+### Notes / Limitations
+
+- Next roadmap milestone is **Phase 8, Milestone 8.3**: Review Queue & Idempotent Confirmation API (`ImportsModule` — `POST /imports/parse`, `GET /imports/:id`, `PATCH /imports/:id/rows/:rowId`, `POST /imports/:id/confirm`, completing all of Phase 8).

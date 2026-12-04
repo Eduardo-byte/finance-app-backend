@@ -21,6 +21,8 @@ import { IncomeSourcesModule } from './module/income-sources.module';
 import { TemporaryBudgetsModule } from './module/temporary-budgets.module';
 import { CalendarModule } from './module/calendar.module';
 import { DebtsModule } from './module/debts.module';
+import { ForecastModule } from './module/forecast.module';
+import { ScenariosModule } from './module/scenarios.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -36,6 +38,8 @@ import { DatabaseController } from './controllers/database.controller';
     TemporaryBudgetsModule,
     CalendarModule,
     DebtsModule,
+    ForecastModule,
+    ScenariosModule,
     UserModule,
     AccountsModule,
     TransactionsModule,
