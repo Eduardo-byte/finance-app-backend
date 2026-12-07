@@ -3124,3 +3124,292 @@ npx tsc --noEmit && npm test && npm run lint
 
 - All 23 backend domains now follow Option A folder layout + dedicated `src/ai/` + full `class-validator` DTOs + pure domain Mappers!
 - Ready to resume **`DOCS/PRD.md`** at **Phase 9, Milestone 9.2 (`AlertsModule`)** built with full DTOs & Mappers from day one.
+
+
+
+---
+
+## 2026-12-07 — Phase 9, Milestone 9.2: Configurable Calm `AlertsModule` (`alert_preferences` & `financial_alerts`) (Completes 100% of Part B Backend Phases 1–9)
+
+### What Was Changed
+
+- Created and applied additive Supabase Cloud migration `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261207134500_financial_alerts_and_preferences.sql`:
+  - Added `public.alert_preferences` (`user_id` PK FK `profiles(id)`, `promo_expiry_notice_days INT[] DEFAULT ARRAY[90, 60, 30, 7]`, `upcoming_bill_notice_days INT DEFAULT 3` with `CHECK 0..60`, `low_balance_threshold_minor BIGINT DEFAULT 10000` with `CHECK >= 0`, `notify_overdraft_risk`, `notify_loan_completion`, `notify_missed_savings`, `notify_annual_expenses`, `updated_at`) with strict owner-only RLS (`auth.uid() = user_id`).
+  - Added `public.financial_alerts` (`alert_type` check across all 8 calm alert types, `severity` check across `'info' | 'notice' | 'action_needed'`, `dedupe_key`, `title`, `message`, `trigger_date`, `metadata_json`, `is_dismissed`, `UNIQUE (user_id, dedupe_key)`, supporting indexes, and strict owner-only RLS).
+- Built pure deterministic evaluator `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/alerts/alerts-evaluator.util.ts` (`evaluateCalmAlerts`):
+  - Evaluates all 8 calm, factual, zero-emoji alert types (`Rule F13`): `upcoming_bill`, `card_deadline`, configurable `[90, 60, 30, 7]`-day `promo_expiry` buckets (with exact `£` remaining and `metrics.requiredMonthlyToClearPromoMinor`, never alarming on healthy on-track fixed-term 0% instalments), `loan_completion` (with exact monthly disposable cash recovered), `low_balance`, `overdraft_risk`, `missed_savings` (past day 20 of month), and `annual_expense` (`>= £100` within 45 days).
+- Built full Option A `AlertsModule` vertical slice with runtime `class-validator` DTOs and pure Mapper from day 1:
+  - `src/models/alerts.dto.ts` (`AlertsQueryDto`, `UpdateAlertPreferencesDto`, response DTOs)
+  - `src/mappers/alerts/alerts.mapper.ts` (`AlertsMapper`)
+  - `src/repositories/alerts/alerts.repository.ts` (`AlertsRepository` — `syncEvaluatedAlerts` strictly preserves `is_dismissed = true` on already-dismissed dedupe keys so dismissed alerts never re-appear)
+  - `src/services/alerts/alerts.service.ts` (`AlertsService` — hydrates RLS-scoped calendar events, 30-day projection, accounts, active debts, recurring bills, saving goals, and month-to-date contributions in parallel)
+  - `src/controllers/alerts/alerts.controller.ts` (`GET /alerts/preferences`, `PUT /alerts/preferences`, `GET /alerts`, `POST /alerts/:id/dismiss` returning HTTP `200 OK`)
+  - `src/module/alerts/alerts.module.ts` wired into `src/app.module.ts`.
+- Added TDD test suite `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/alerts.service.spec.ts`, updated `DOCS/backend_architecture.md` (now 24/24 domains), and ticked off **Milestone 9.2** (`32/54 [x]`) in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Gives users calm, plain-English, configurable visibility into upcoming bills, credit card deadlines, 0% promo expiries, loan completions, projected cash dips, missed savings, and annual expenses without alarmist language, duplicate spam, or resurfaced dismissals — completing 100% of **Part B (Backend Phases 1–9)**.
+
+### How It Works
+
+- Calling `GET /alerts?view=personal|household` loads the user's saved `alert_preferences` (defaulting cleanly if unset), hydrates RLS-scoped financial context in parallel, deterministically runs `evaluateCalmAlerts()`, syncs deduplicated alerts via `(user_id, dedupe_key)` while preserving `is_dismissed = true`, and returns active (or all, with `include_dismissed=true`) calm alerts plus severity summary counts.
+- `PUT /alerts/preferences` validates thresholds and toggles via global `ValidationPipe` and upserts `alert_preferences` under the caller's JWT.
+- `POST /alerts/:id/dismiss` marks the caller's alert `is_dismissed = true` (`200 OK`) and returns `404` for unknown or partner-owned alert IDs.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/supabase/migrations/20261207134500_financial_alerts_and_preferences.sql`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/alerts/alerts-evaluator.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/alerts.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/alerts/alerts.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/alerts/alerts.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/alerts/alerts.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/alerts/alerts.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/alerts/alerts.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/alerts.service.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/alerts.service.spec.ts` (5 unit tests covering SQL migration schema/RLS/dedupe assertions, all 8 calm alert types + emoji-free copy + non-alarm on healthy on-track 0% fixed-term instalments, custom promo thresholds `[45, 5]` & disabled toggles, service deduplication & persistent dismissal across refreshes, and real `ValidationPipe` DTO `400` rejections).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 7 live Supabase Cloud HTTP & RLS smoke checks + clean teardown on PORT=3975
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **38/38 suites, 275/275 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP & RLS Smoke Checks (`PORT=3975`): **7/7 PASS + clean teardown** (`GET /alerts/preferences` defaults, `PUT /alerts/preferences` `ValidationPipe` `400` rejections & persistence, emoji-free `GET /alerts` for Personal & Household views, live `upcoming_bill` alert creation + strict `dedupe_key` deduplication, cross-partner owner-only RLS isolation returning `404` and `0` leaked rows, persistent `200 OK` dismissal surviving re-evaluation, and clean teardown removing all temporary rows).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `/alerts`, `/alerts/preferences`, and `/alerts/:id/dismiss` endpoints and tables; zero breaking changes to any live **Cadence** mobile screen. **Phase 10** (`CalmAlertsBanner.tsx` in Milestone 10.1 and Calm Alerts Settings controls in Milestone 10.2) will wire directly into these endpoints.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `/Users/eduardobrito/Desktop/finance-app-backend`, or deploy to Render) and open **Cadence** on your Android emulator (`Pixel_10_Pro`) or phone signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, **Analytics**, and **Settings** — confirm every screen loads live Supabase Cloud data smoothly with zero error banners after adding `AlertsModule` and the new migration.
+3. *(Optional backend spot-check while Phase 10 UI is upcoming)* Use your signed-in JWT against `GET /alerts/preferences` and `GET /alerts?view=personal` to verify defaults (`90, 60, 30, 7` days, `£100` low-balance threshold) and emoji-free alert copy; the interactive `CalmAlertsBanner` on Dashboard and toggle controls in Settings arrive next in **Phase 10, Milestones 10.1 & 10.2**.
+
+### Notes / Limitations
+
+- **All of Part B (Backend Phases 1–9) is now 100% complete (`32/54` PRD milestones complete; 24/24 backend domains following Option A + DTO + Mapper)!**
+- Next roadmap milestone starts **Part C (Modular Frontend Integration)** — **Phase 10, Milestone 10.1**: Modular `DashboardScreen.tsx` (`<500` lines) with `SafeToSpendHeroCard`, `ResilienceSummaryRow`, `CoupleLedgerCard`, `CalmAlertsBanner`, and Personal ⇄ Household switcher.
+
+
+
+---
+
+## 2026-12-07 — Phase 9B, Milestone 9B.1: Configurable AI Provider Priority (`OpenAI → Gemini → Ollama` Default), Multi-Host Ollama (`gemma4:e4b ⇄ e2b`), Active Model Matrix, `GET /ai/models` & GBP Calm Prompts
+
+### What Was Changed
+
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/models.ts` to the active **Section 4.2** catalog (`Rule F15` & `Rule F16` — zero deprecated models):
+  - Defaults: `openai: gpt-5.4-mini`, `gemini: gemini-3.8-flash`, `ollama: gemma4:e4b` (mutual `gemma4:e4b ⇄ gemma4:e2b` fallback pair).
+  - Curated catalog (`13` entries): `Auto (My Order)`, 4 active OpenAI GA (`gpt-5.4-nano`, `gpt-5.4-mini`, `gpt-5.4`, `gpt-5.4-pro`), 4 active Gemini GA (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, `gemini-4-hydrogen`, `gemini-4-neon`), and 4 Mac Local Ollama (`gemma4:e4b`, `gemma4:e2b`, `gemma4:12b`, `llama3.2:3b`).
+  - Added pure helpers `normalizeProviderOrder()`, `resolveOllamaFallbackModels()`, `resolveProviderForModel()`, and `AI_PROVIDER_ORDER_PRESETS` (`openai_first`, `local_first`, `gemini_first`).
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/providers/ollama-provider.service.ts`:
+  - Ordered multi-host discovery (`OLLAMA_MAC_MINI_URL → OLLAMA_MBP_URL → OLLAMA_URL`) with fast `1.5s` `AbortController` reachability probe (`/api/tags`), installed tag discovery (`discoverStatus()`), and automatic mutual **`gemma4:e4b ⇄ gemma4:e2b`** retry fallback.
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai.service.ts`, `src/ai/models/ai-chat.dto.ts`, `src/ai/mappers/ai-chat.mapper.ts`, `src/ai/services/ai-chat.service.ts`, and `src/ai/controllers/ai-chat.controller.ts`:
+  - `Auto` mode walks the user's configurable `providerOrder` (defaulting to **`openai → gemini → ollama`**, switchable per request from Settings or via `AI_PROVIDER_ORDER` env, e.g. `ollama → openai → gemini` or `gemini → openai → ollama`), while explicit model/provider buttons route directly to the chosen model.
+  - Added `providerOrder` `class-validator` validation on `AiChatRequestDto` (`400` on invalid entries).
+  - Exposed authenticated `GET /ai/models` returning `defaultProviderOrder`, `providerOrderPresets`, live `providers` readiness (`openai.configured`, `gemini.configured`, `ollama.reachable`, `ollama.installedModels`), and merged curated + dynamically discovered local Ollama models.
+  - Chat responses now also return `providerUsed` and `modelUsed`.
+- Updated `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/prompts.ts` to **GBP (`£`)**, UK English, and calm zero-emoji copy (`Rule F13`), and updated `.env.example` with `AI_PROVIDER_ORDER` and multi-host Ollama variables.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-routing-fallback.spec.ts`, updated `DOCS/PRD.md` (added Part B2 Phase 9B and ticked Milestone **9B.1** `[x]`), and synced `DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Lets you default to **OpenAI → Gemini → Local Ollama** today (matching active billing), switch smoothly in Settings to **Local First** when your Mac is running or **Gemini First** later, or tap any individual model directly in chat — while establishing active GA models, fast local Ollama probing, GBP `£`, and calm zero-emoji prompts before wiring 1:1 service-backed AI tools in Milestones 9B.2–9B.4.
+
+### How It Works
+
+- Direct model/provider choices route directly to that provider/model.
+- `Auto` (`provider: 'auto' | 'local'`, `model: 'default'`) runs `normalizeProviderOrder(body.providerOrder, process.env.AI_PROVIDER_ORDER)` sequentially across `openai`, `gemini`, and `ollama`.
+- Whenever `ollama` runs, `OllamaProviderService` probes Mac mini → MacBook Pro → `OLLAMA_URL` within `1.5s`, checks installed tags, and automatically retries `gemma4:e4b ⇄ gemma4:e2b` if the primary model fails.
+- `GET /ai/models` returns live provider readiness, priority presets, and curated + installed local Ollama models for the frontend picker & Settings UI.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-routing-fallback.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/models.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/providers/ollama-provider.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/models/ai-chat.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/mappers/ai-chat.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-chat.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/controllers/ai-chat.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/prompts.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/.env.example`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/ai-routing-fallback.spec.ts` (6 tests covering Rule F16 zero-deprecated-models catalog, `normalizeProviderOrder` + `resolveOllamaFallbackModels`, configurable `providerOrder` execution across `openai_first`/`local_first`/`gemini_first` + direct routing, multi-host Mac mini → MBP probing & bidirectional `E4B ⇄ E2B` fallback, `GET /ai/models` dynamic Ollama tag merging + `ValidationPipe` `400` check, and GBP `£` / zero-emoji prompt assertions).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 3 live HTTP smoke checks on PORT=3974 (GET /ai/models 401 & 200, POST /ai/chat invalid providerOrder 400)
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **39/39 suites, 281/281 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live HTTP Smoke Checks (`PORT=3974`): **3/3 PASS** (`GET /ai/models` rejected unauthenticated request with `401`, returned `200` with `defaultProviderOrder: ['openai', 'gemini', 'ollama']`, 3 presets, `15` active models including live-discovered local Ollama tags on Mac mini (`ollama.reachable=true, installed=3`), zero deprecated models; `POST /ai/chat` rejected invalid `providerOrder` with `400`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly backwards-compatible backend AI routing & additive `GET /ai/models` endpoint + optional `providerOrder` field on `POST /ai/chat`. Zero breaking changes to the live **Cadence** mobile app; the Settings AI Priority Order picker and active model chips wire directly into `GET /ai/models` and `providerOrder` in **Milestone 9B.4**.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `/Users/eduardobrito/Desktop/finance-app-backend`) and launch **Cadence** (`npm run start` in `/Users/eduardobrito/Desktop/finance-app`) on your Android emulator (`Pixel_10_Pro`) or phone.
+2. Open the **AI Assistant** tab, select **Auto-Fallback**, and send a simple message like `"Hello, what is my balance?"` — confirm it responds using **OpenAI first** (`gpt-5.4-mini` by default), formats figures in **GBP (`£`)** instead of `$`, and uses calm, emoji-free copy.
+3. Confirm **Dashboard**, **Money Hub**, **Transactions**, **Analytics**, and **Settings** continue loading cleanly with zero errors.
+4. *(The Settings **AI Provider Priority Order** selector, active Section 4.2 model buttons fetched from `GET /ai/models`, universal draft cards, and fixed modal UI ship in Milestones **9B.2–9B.4**.)*
+
+### Notes / Limitations
+
+- Next roadmap task is **Phase 9B, Milestone 9B.2**: Service-Backed Full-Parity Read Tools (`AiToolExecutorService`) & UUID-Complete Context (`AiChatMapper`) — ripping out raw Supabase reads and wiring every backend domain service into the AI read layer.
+
+
+
+---
+
+## 2026-12-07 — Phase 9B, Milestone 9B.2: Service-Backed Full-Parity Read Tools (`AiToolExecutorService`) & UUID-Complete Context (`AiChatMapper`)
+
+### What Was Changed
+
+- Exported `DashboardSummaryService` from `/Users/eduardobrito/Desktop/finance-app-backend/src/module/dashboard/dashboard.module.ts` (acyclic — `DashboardModule` imports `AiModule`, not `AiChatModule`).
+- Created `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-tool-executor.service.ts` (`AiToolExecutorService`) wired directly to all **19 real NestJS domain Services** (`DashboardSummaryService`, `AccountsService`, `AccountTypesService`, `CategoriesService`, `ExpenseNaturesService`, `TransactionsService`, `BudgetsService`, `TemporaryBudgetsService`, `IncomeSourcesService`, `CalendarService`, `DebtsService`, `SavingsService`, `SettlementsService`, `HouseholdService`, `UserService`, `ForecastService`, `ScenariosService`, `AnalyticsService`, `AlertsService`):
+  - Replaced raw-SQL preloading with `preloadCoreContext()` calling `UserService`, `HouseholdService`, `AccountsService`, and `CategoriesService`.
+  - Implemented **27 full-parity read & read-only deterministic simulation tools** (plus backwards-compatible `fetch_*` aliases) with graceful per-tool error capture into `toolErrors`.
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/tool-registry.service.ts` with all canonical read/simulation tools and legacy aliases.
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/mappers/ai-chat.mapper.ts`:
+  - Fixed UUID blindness (`Rule F17`) by embedding exact `[UUID: "<id>"]` and GBP `£` figures on every formatted entity across all domains.
+  - Separated `CONFIRMED FINANCIAL FACTS` from `DETERMINISTIC PROJECTIONS & SIMULATIONS` (`Rule F14`), surfacing explicit `unconfirmedAssumptions[]` for balance transfers and What-If simulations.
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/prompts.ts` with the full service-backed read/simulation tool schema and strict deterministic-math + UUID discipline.
+- Wired `AiToolExecutorService` into `AiChatService`, `AiChatController` (passing `req.user` directly under RLS), and `AiChatModule` (importing all 19 domain modules), and removed the 5 raw-SQL read methods from `AiChatRepository`.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-tool-executor.spec.ts`, updated `test/unit/dto-mappers-batch3.spec.ts` for the UUID-complete GBP account format, ticked off **Milestone 9B.2** `[x]` in `DOCS/PRD.md`, and updated `DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Eliminates AI mental-math hallucinations and UUID blindness by ensuring every financial question (Safe-to-Spend, debts, promo expiries, holiday affordability, 24-month forecasts, What-If simulations, calendar projections, analytics, alerts, budgets, accounts) reads directly from the exact same deterministic NestJS Services that power the Dashboard.
+
+### How It Works
+
+- On `POST /ai/chat`, `AiChatController` passes the authenticated `req.user` into `AiChatService.processChat()`.
+- `AiToolExecutorService.preloadCoreContext()` loads accounts, categories, profile, and household members through real Services, and any read/simulation tool invoked during the 5-turn ReAct loop executes through `executeReadTool()` under the caller's RLS JWT.
+- `AiChatMapper.toSystemContext()` injects exact `[UUID: "..."]` values and cleanly segregates confirmed facts from projections/simulations before the next LLM turn.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-tool-executor.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-tool-executor.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/dashboard/dashboard.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/tool-registry.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/mappers/ai-chat.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/prompts.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-chat.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/controllers/ai-chat.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/module/ai-chat.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/repositories/ai-chat.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch3.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/ai-tool-executor.spec.ts` (3 tests verifying all 25+ service-backed read/simulation tools dispatch through real NestJS Services, exact `[UUID: "..."]` presence across every domain entity, GBP `£` zero-emoji formatting, Facts vs Projections separation, multi-turn ReAct execution without raw repository reads, and graceful `toolErrors` capture).
+- Updated `test/unit/dto-mappers-batch3.spec.ts` to assert the upgraded `[UUID: "a1"]` + `£` account context format.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus live compiled NestJS DI & HTTP smoke checks on PORT=3973
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **40/40 suites, 284/284 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Compiled DI & HTTP Smoke Checks (`PORT=3973`): **3/3 PASS** (all 19 domain modules cleanly injected into `AiChatModule` & `AiToolExecutorService` with zero circular/DI errors; `GET /ai/models` `200` with `15` models; `GET /dashboard/summary?view=personal&cycle=payday` `200` returning `safeToSpendToday=£2700.00`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly backwards-compatible backend AI upgrade; zero breaking changes to any live **Cadence** screen. The AI Copilot immediately gains full service-backed read parity across Safe-to-Spend, budgets, debts, savings resilience, calendar, forecasts, What-If simulations, analytics, and alerts.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `/Users/eduardobrito/Desktop/finance-app-backend`) and launch **Cadence** (`npm run start` in `/Users/eduardobrito/Desktop/finance-app`) on your Android emulator (`Pixel_10_Pro`) or phone.
+2. Open the **AI Assistant** tab and ask real financial questions backed by our new deterministic services:
+   - `"What is my Safe to Spend today and how is it calculated?"` — confirm it calls `get_dashboard_summary` and quotes the exact same GBP `£` figures shown on your Dashboard.
+   - `"What budgets, debts, and active alerts do I have?"` — confirm it returns exact figures from the real backend Services in GBP `£` with calm, zero-emoji copy.
+   - `"Simulate buying a £1,200 sofa over 12 months at 0%"` — confirm it calls `simulate_what_if`, labels the result clearly as a projection (without modifying any real account or budget!), and states unconfirmed assumptions.
+3. Pull-to-refresh **Dashboard**, **Money Hub**, **Transactions**, **Analytics**, and **Settings** to confirm zero regressions. *(100% service-backed write/delete tools, universal confirmation draft cards, and guided next-step buttons arrive next in **Milestones 9B.3 & 9B.4**.)*
+
+### Notes / Limitations
+
+- Next roadmap task is **Phase 9B, Milestone 9B.3**: Service-Backed Full-Parity Write/Action Tools (1:1 Dashboard Parity via Real NestJS Services), 100% Universal Draft Confirmation, Guided Slot-Filling & Next-Step Buttons — ripping out the remaining raw-SQL write methods from `AiChatRepository`.
+
+
+
+---
+
+## 2026-12-07 — Frontend Fix Record: Duplicate Account Type Keys in `AccountsTab.tsx` (No Backend Changes)
+
+### What Was Changed
+
+- No backend changes required; documented frontend fix deduplicating RLS-shared partner `account_types` and `expense_natures` in `finance-app/src/utils/dedupeOptions.ts`, `AccountsTab.tsx`, and `TransactionForm.tsx`.
+
+### Verification Result
+
+- Frontend: `npx tsc --noEmit` **0 errors**, **10/10** Jest suites (**33/33** tests passed), `expo lint` **0 errors**.
+
+### How to Test This in the Frontend
+
+1. Reload **Cadence** (`r` in Expo Metro), open **Money Hub** → **Accounts**, and tap **Add Account** or edit an existing account.
+2. Verify zero React duplicate-key console errors (`bank`, `cash`, etc.) appear and every account type pill renders once cleanly.

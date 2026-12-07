@@ -28,35 +28,35 @@ This is where the entire application logic lives.
 
 #### 📁 `src/ai/` (Dedicated AI Main Folder)
 All conversational AI, multi-provider orchestration, action routing, tool registry, DTOs, mappers, and AI chat persistence live here:
-*   **`src/ai/controllers/ai-chat.controller.ts`**: Handles conversational AI and draft confirmation routes (`POST /ai/chat`, `POST /ai/confirm-action`).
-*   **`src/ai/models/ai-chat.dto.ts`**: Runtime-validated `class-validator` DTOs (`AiChatRequestDto`, `ChatMessageDto`, `ConfirmActionDraftDto`).
-*   **`src/ai/mappers/ai-chat.mapper.ts`**: Pure `AiChatMapper` (`toSystemContext`, `toChatResponse`).
-*   **`src/ai/services/`**: `ai.service.ts`, `ai-chat.service.ts` (ReAct loop & Draft Interception), `action-router.service.ts`, `tool-registry.service.ts`.
-*   **`src/ai/providers/`**: `gemini-provider.service.ts`, `openai-provider.service.ts`, `ollama-provider.service.ts`.
+*   **`src/ai/controllers/ai-chat.controller.ts`**: Handles conversational AI, draft confirmation, and live model discovery routes (`GET /ai/models`, `POST /ai/chat`, `POST /ai/confirm-action`).
+*   **`src/ai/models/ai-chat.dto.ts`**: Runtime-validated `class-validator` DTOs (`AiChatRequestDto` with configurable `providerOrder`, `ChatMessageDto`, `ConfirmActionDraftDto`, plus `AiModelsDiscoveryResponseDto`).
+*   **`src/ai/mappers/ai-chat.mapper.ts`**: Pure `AiChatMapper` (`toSystemContext` with exact `[UUID: "..."]` on every entity and strict Facts vs Projections separation, `toChatResponse`, `toModelsDiscoveryResponse`).
+*   **`src/ai/services/`**: `ai.service.ts` (configurable provider priority order — `OpenAI → Gemini → Local Ollama` default, switchable per request or via `AI_PROVIDER_ORDER`), `ai-chat.service.ts` (ReAct loop & Draft Interception), **`ai-tool-executor.service.ts`** (100% service-backed dispatcher wired to all 19 real NestJS domain Services — zero raw Supabase reads), `action-router.service.ts`, `tool-registry.service.ts`.
+*   **`src/ai/providers/`**: `gemini-provider.service.ts` (`gemini-3.8-flash`), `openai-provider.service.ts` (`gpt-5.4-mini`), `ollama-provider.service.ts` (`1.5s` multi-host probe `OLLAMA_MAC_MINI_URL → OLLAMA_MBP_URL → OLLAMA_URL` with mutual `gemma4:e4b ⇄ gemma4:e2b` fallback).
 *   **`src/ai/repositories/ai-chat.repository.ts`**: Persists AI conversations and executes confirmed actions under RLS.
-*   **`src/ai/core/`**: `actions.ts`, `models.ts`, `prompts.ts`, `types.ts`.
+*   **`src/ai/core/`**: `actions.ts`, `models.ts` (active Section 4.2 catalog, priority presets, `normalizeProviderOrder`, `resolveOllamaFallbackModels`), `prompts.ts` (GBP `£`, calm zero-emoji copy), `types.ts`.
 *   **`src/ai/module/`**: `ai.module.ts`, `ai-chat.module.ts`.
 
 #### 📁 `src/controllers/<domain>/` (The HTTP Gateway)
-One domain subfolder per controller (22 domains):
-*   `account-types/`, `accounts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `database/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
+One domain subfolder per controller (23 domains):
+*   `account-types/`, `accounts/`, `alerts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `database/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
 
 #### 📁 `src/services/<domain>/` (The Business Brain)
-One domain subfolder per service (22 domains — including `dashboard/` and `dashboard-summary/`):
-*   `account-types/`, `accounts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `dashboard-summary/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
+One domain subfolder per service (23 domains — including `dashboard/` and `dashboard-summary/`):
+*   `account-types/`, `accounts/`, `alerts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `dashboard-summary/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
 
 #### 📁 `src/repositories/<domain>/` (The Persistence Layer)
-The *only* place allowed to talk to Supabase (17 domain subfolders):
-*   `account-types/`, `accounts/`, `budgets/`, `calendar/`, `categories/`, `debts/`, `expense-natures/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
+The *only* place allowed to talk to Supabase (18 domain subfolders):
+*   `account-types/`, `accounts/`, `alerts/`, `budgets/`, `calendar/`, `categories/`, `debts/`, `expense-natures/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
 *   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health` and `household` using stateless server clients where authorized).
 
 #### 📁 `src/module/<domain>/` (The Dependency Injector)
-One domain subfolder per NestJS module (21 domains, including `supabase/`):
-*   `account-types/`, `accounts/`, `analytics/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `supabase/`, `temporary-budgets/`, `transactions/`, `user/`.
+One domain subfolder per NestJS module (22 domains, including `supabase/`):
+*   `account-types/`, `accounts/`, `alerts/`, `analytics/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `supabase/`, `temporary-budgets/`, `transactions/`, `user/`.
 
 #### 📁 `src/utils/<domain>/` (Pure Deterministic Engines & Helpers)
-Domain-grouped pure utilities (11 domain subfolders):
-*   `accounts/`, `analytics/`, `budgets/`, `calendar/`, `common/`, `dashboard/`, `debts/`, `forecast/`, `savings/`, `statement-parsers/`, `transactions/`.
+Domain-grouped pure utilities (12 domain subfolders):
+*   `accounts/`, `alerts/`, `analytics/`, `budgets/`, `calendar/`, `common/`, `dashboard/`, `debts/`, `forecast/`, `savings/`, `statement-parsers/`, `transactions/`.
 
 #### 📁 `src/auth/`, `src/db/`, `src/middleware/`
 *   **`src/auth/`**: `auth.guard.ts`, `auth.module.ts` — validates Bearer JWTs via Supabase (`SUPABASE_PUBLISHABLE_KEY` fallback to `SUPABASE_SECRET_KEY`/`SUPABASE_KEY`).
@@ -64,8 +64,8 @@ Domain-grouped pure utilities (11 domain subfolders):
 *   **`src/middleware/`**: `request-logger.middleware.ts` — structured request/response logging with secret & raw-statement redaction.
 
 #### 📁 `src/models/`, `src/mappers/<domain>/` & `src/exceptions/<domain>/`
-*   **`src/models/*.dto.ts` (+ `src/ai/models/ai-chat.dto.ts`)**: 100% coverage across all 23 backend domains with runtime-validated `class-validator` / `class-transformer` DTOs wired through global `ValidationPipe({ whitelist: true, transform: true })`.
-*   **`src/mappers/<domain>/<domain>.mapper.ts` (+ `src/ai/mappers/ai-chat.mapper.ts`)**: Pure response & persistence mappers across all 23 domains that whitelist DB columns, block mass assignment, and isolate DB↔API shaping cleanly from services.
+*   **`src/models/*.dto.ts` (+ `src/ai/models/ai-chat.dto.ts`)**: 100% coverage across all 24 backend domains with runtime-validated `class-validator` / `class-transformer` DTOs wired through global `ValidationPipe({ whitelist: true, transform: true })`.
+*   **`src/mappers/<domain>/<domain>.mapper.ts` (+ `src/ai/mappers/ai-chat.mapper.ts`)**: Pure response & persistence mappers across all 24 domains that whitelist DB columns, block mass assignment, and isolate DB↔API shaping cleanly from services.
 *   **`src/exceptions/user/user.exception.ts`**: Domain-specific exceptions.
 
 #### 📁 `test/unit/` (The Quality Assurance)
@@ -81,6 +81,7 @@ This folder contains the "DNA" of your database. Each `.sql` file is a versioned
 *   **`fix_sync_transaction_hidden_and_scope.sql`**: The logic for your privacy shield.
 *   **`20261130164739_couples_rls_and_household_signup_fixes.sql`**: Enforces the strict `scope = 'private'` RLS shield on `transactions` & `transaction_allocations`, enables partner split allocation writes via non-recursive `SECURITY DEFINER` helpers, fixes `account_types` partner `SELECT`, and auto-provisions personal households in `handle_new_user()`.
 *   **`20261130171406_refund_trigger_and_atomic_allocations_rpc.sql`**: Credits account balances on `type = 'refund'`, enforces deferred allocation sum conservation on expenses and refunds, and adds the RLS-respecting `replace_transaction_allocations` RPC for atomic split updates.
+*   **`20261207134500_financial_alerts_and_preferences.sql`**: Adds `public.alert_preferences` and `public.financial_alerts` (`UNIQUE (user_id, dedupe_key)`) with strict owner-only RLS policies powering `AlertsModule` (`GET/PUT /alerts/preferences`, `GET /alerts`, `POST /alerts/:id/dismiss`).
 
 ---
 
@@ -99,4 +100,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-12-07 (Option A layout + dedicated `src/ai/` + 100% `class-validator` DTOs & pure Mappers across all 23 backend domains)*
+*Last Updated: 2026-12-07 (Phase 9B, Milestone 9B.2: Service-Backed Full-Parity Read Tools via `AiToolExecutorService` across all 19 NestJS Services & UUID-Complete `AiChatMapper`)*

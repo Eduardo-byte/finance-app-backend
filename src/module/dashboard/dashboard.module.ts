@@ -30,6 +30,6 @@ import { SavingsModule } from '../savings/savings.module';
   ],
   controllers: [DashboardController],
   providers: [DashboardService, DashboardSummaryService, DashboardMapper],
-  exports: [DashboardMapper],
+  exports: [DashboardSummaryService, DashboardMapper],
 })
 export class DashboardModule {}

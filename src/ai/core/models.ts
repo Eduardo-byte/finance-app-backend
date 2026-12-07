@@ -1,11 +1,309 @@
+export type AiCloudOrLocalProvider = 'openai' | 'gemini' | 'ollama';
+
+export type AiSelectableProvider = AiCloudOrLocalProvider | 'auto' | 'local';
+
+export const VALID_AI_FALLBACK_PROVIDERS: readonly AiCloudOrLocalProvider[] = [
+  'openai',
+  'gemini',
+  'ollama',
+] as const;
+
+export const DEFAULT_AI_PROVIDER_ORDER: readonly AiCloudOrLocalProvider[] = [
+  'openai',
+  'gemini',
+  'ollama',
+] as const;
+
+export interface AiProviderOrderPreset {
+  id: 'openai_first' | 'local_first' | 'gemini_first';
+  label: string;
+  description: string;
+  order: AiCloudOrLocalProvider[];
+}
+
+export const AI_PROVIDER_ORDER_PRESETS: readonly AiProviderOrderPreset[] = [
+  {
+    id: 'openai_first',
+    label: 'OpenAI First',
+    description: 'OpenAI -> Gemini -> Local Ollama',
+    order: ['openai', 'gemini', 'ollama'],
+  },
+  {
+    id: 'local_first',
+    label: 'Local First (Mac On)',
+    description: 'Local Ollama -> OpenAI -> Gemini',
+    order: ['ollama', 'openai', 'gemini'],
+  },
+  {
+    id: 'gemini_first',
+    label: 'Gemini First',
+    description: 'Gemini -> OpenAI -> Local Ollama',
+    order: ['gemini', 'openai', 'ollama'],
+  },
+] as const;
+
 export const AI_MODELS = {
-  ollama: {
-    defaultModel: 'gemma4',
+  openai: {
+    defaultModel: 'gpt-5.4-mini',
+    defaultSnapshot: 'gpt-5.4-mini-2026-03-17',
   },
   gemini: {
     defaultModel: 'gemini-3.8-flash',
   },
-  openai: {
-    defaultModel: 'gpt-5.4-mini-2026-03-17',
+  ollama: {
+    defaultModel: 'gemma4:e4b',
+    fallbackPair: ['gemma4:e4b', 'gemma4:e2b'] as const,
   },
-};
+} as const;
+
+export interface AiCatalogModelEntry {
+  id: string;
+  name: string;
+  provider: 'auto' | AiCloudOrLocalProvider;
+  model: string;
+  group: 'smart_default' | 'openai' | 'gemini' | 'ollama';
+  tier: string;
+  bestFor: string;
+  isDefault?: boolean;
+  discoveredDynamically?: boolean;
+}
+
+export const AI_MODEL_CATALOG: readonly AiCatalogModelEntry[] = [
+  {
+    id: 'auto',
+    name: 'Auto (My Order)',
+    provider: 'auto',
+    model: 'default',
+    group: 'smart_default',
+    tier: 'Smart Default',
+    bestFor:
+      'Follows your Settings provider priority order with automatic fallback',
+    isDefault: true,
+  },
+  // OpenAI Cloud (4 Active GA Models)
+  {
+    id: 'gpt-5.4-nano',
+    name: 'GPT-5.4 Nano',
+    provider: 'openai',
+    model: 'gpt-5.4-nano',
+    group: 'openai',
+    tier: 'Cheapest',
+    bestFor: 'Fast, lowest-cost OpenAI classification and quick tasks',
+  },
+  {
+    id: 'gpt-5.4-mini',
+    name: 'GPT-5.4 Mini',
+    provider: 'openai',
+    model: 'gpt-5.4-mini',
+    group: 'openai',
+    tier: 'Lower-Middle (Default)',
+    bestFor: 'Balanced everyday financial assistant and tool routing',
+    isDefault: true,
+  },
+  {
+    id: 'gpt-5.4',
+    name: 'GPT-5.4',
+    provider: 'openai',
+    model: 'gpt-5.4',
+    group: 'openai',
+    tier: 'Upper-Middle',
+    bestFor: 'Flagship non-Pro model for multi-step financial planning',
+  },
+  {
+    id: 'gpt-5.4-pro',
+    name: 'GPT-5.4 Pro',
+    provider: 'openai',
+    model: 'gpt-5.4-pro',
+    group: 'openai',
+    tier: 'Best',
+    bestFor: 'Maximum reasoning for complex scenarios and cash-flow strategy',
+  },
+  // Google Gemini Cloud (4 Active GA Models)
+  {
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    provider: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    group: 'gemini',
+    tier: 'Cheapest',
+    bestFor: 'Cheapest active GA Gemini model for lightweight replies',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    name: 'Gemini 3.8 Flash',
+    provider: 'gemini',
+    model: 'gemini-3.8-flash',
+    group: 'gemini',
+    tier: 'Lower-Middle (Default)',
+    bestFor: 'Fast agentic Gemini default for financial chat and tools',
+    isDefault: true,
+  },
+  {
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
+    provider: 'gemini',
+    model: 'gemini-4-hydrogen',
+    group: 'gemini',
+    tier: 'Upper-Middle',
+    bestFor: 'Next-generation Flash-class planning and structured outputs',
+  },
+  {
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    provider: 'gemini',
+    model: 'gemini-4-neon',
+    group: 'gemini',
+    tier: 'Best',
+    bestFor: 'Deep reasoning for multi-year forecasts and debt strategy',
+  },
+  // Mac Local Ollama (Gemma 4 E4B <-> E2B + Desktop options)
+  {
+    id: 'ollama-gemma4-e4b',
+    name: 'Ollama Gemma 4 E4B',
+    provider: 'ollama',
+    model: 'gemma4:e4b',
+    group: 'ollama',
+    tier: 'Local Default',
+    bestFor: 'Private local Effective 4B on Mac mini / MBP (E4B <-> E2B)',
+    isDefault: true,
+  },
+  {
+    id: 'ollama-gemma4-e2b',
+    name: 'Ollama Gemma 4 E2B',
+    provider: 'ollama',
+    model: 'gemma4:e2b',
+    group: 'ollama',
+    tier: 'Local Fast',
+    bestFor: 'Fast private local Effective 2B on Mac mini / MBP (E2B <-> E4B)',
+  },
+  {
+    id: 'ollama-gemma4-12b',
+    name: 'Ollama Gemma 4 12B',
+    provider: 'ollama',
+    model: 'gemma4:12b',
+    group: 'ollama',
+    tier: 'Local Desktop',
+    bestFor: 'Desktop-grade local Gemma 4 reasoning on Mac mini / MBP',
+  },
+  {
+    id: 'ollama-llama3.2-3b',
+    name: 'Ollama Llama 3.2 3B',
+    provider: 'ollama',
+    model: 'llama3.2:3b',
+    group: 'ollama',
+    tier: 'Local Compact',
+    bestFor: 'Compact local Meta Llama model for quick private queries',
+  },
+] as const;
+
+export const DEPRECATED_AI_MODEL_PATTERNS: readonly string[] = [
+  'gemini-2.5-',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gpt-4o-mini',
+  'gpt-4.1',
+  'gpt-5-nano',
+] as const;
+
+function isFallbackProvider(value: string): value is AiCloudOrLocalProvider {
+  return value === 'openai' || value === 'gemini' || value === 'ollama';
+}
+
+/**
+ * Normalizes a requested or env-configured provider priority order into a
+ * deduplicated 3-provider fallback chain, always appending omitted providers
+ * in DEFAULT_AI_PROVIDER_ORDER ('openai' -> 'gemini' -> 'ollama') order.
+ */
+export function normalizeProviderOrder(
+  requestedOrder?: readonly string[] | string | null,
+  envOrderRaw?: string,
+): AiCloudOrLocalProvider[] {
+  const parseSource = (
+    src?: readonly string[] | string | null,
+  ): AiCloudOrLocalProvider[] => {
+    if (!src) return [];
+    const tokens = Array.isArray(src)
+      ? src
+      : typeof src === 'string'
+        ? src.split(',')
+        : [];
+    const normalized: AiCloudOrLocalProvider[] = [];
+    for (const raw of tokens) {
+      if (typeof raw !== 'string') continue;
+      const cleaned = raw.trim().toLowerCase();
+      const mapped = cleaned === 'local' ? 'ollama' : cleaned;
+      if (isFallbackProvider(mapped) && !normalized.includes(mapped)) {
+        normalized.push(mapped);
+      }
+    }
+    return normalized;
+  };
+
+  const primary = parseSource(requestedOrder);
+  const fromEnv = primary.length > 0 ? primary : parseSource(envOrderRaw);
+  const result = [...fromEnv];
+
+  for (const fallback of DEFAULT_AI_PROVIDER_ORDER) {
+    if (!result.includes(fallback)) {
+      result.push(fallback);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Enforces mutual Gemma 4 E4B <-> E2B fallback when running local Ollama.
+ */
+export function resolveOllamaFallbackModels(
+  requestedModel?: string,
+  defaultModel: string = AI_MODELS.ollama.defaultModel,
+): string[] {
+  const raw =
+    requestedModel && requestedModel.trim() && requestedModel !== 'default'
+      ? requestedModel.trim()
+      : defaultModel.trim() || AI_MODELS.ollama.defaultModel;
+
+  const lower = raw.toLowerCase();
+  if (lower === 'gemma4:e4b' || lower === 'gemma4') {
+    return ['gemma4:e4b', 'gemma4:e2b'];
+  }
+  if (lower === 'gemma4:e2b') {
+    return ['gemma4:e2b', 'gemma4:e4b'];
+  }
+
+  return [raw];
+}
+
+export function resolveProviderForModel(
+  model?: string,
+): AiCloudOrLocalProvider | null {
+  if (!model || model === 'default') return null;
+
+  const lowerModel = model.trim().toLowerCase();
+  if (
+    lowerModel.startsWith('gpt-') ||
+    lowerModel.startsWith('gpt5') ||
+    lowerModel.includes('openai')
+  ) {
+    return 'openai';
+  }
+
+  if (lowerModel.startsWith('gemini-') || lowerModel.includes('google')) {
+    return 'gemini';
+  }
+
+  if (
+    lowerModel.includes('gemma') ||
+    lowerModel.includes('llama') ||
+    lowerModel.includes('mistral') ||
+    lowerModel.includes('ollama') ||
+    lowerModel.includes('qwen') ||
+    lowerModel.includes('phi') ||
+    lowerModel.includes('deepseek')
+  ) {
+    return 'ollama';
+  }
+
+  return null;
+}

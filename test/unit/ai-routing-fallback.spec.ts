@@ -1,0 +1,370 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import {
+  AI_MODEL_CATALOG,
+  AI_MODELS,
+  AI_PROVIDER_ORDER_PRESETS,
+  DEFAULT_AI_PROVIDER_ORDER,
+  DEPRECATED_AI_MODEL_PATTERNS,
+  normalizeProviderOrder,
+  resolveOllamaFallbackModels,
+  resolveProviderForModel,
+} from 'src/ai/core/models';
+import {
+  buildDashboardInsightsPrompt,
+  buildSystemPrompt,
+} from 'src/ai/core/prompts';
+import { AiChatMapper } from 'src/ai/mappers/ai-chat.mapper';
+import { AiChatRequestDto } from 'src/ai/models/ai-chat.dto';
+import { GeminiProviderService } from 'src/ai/providers/gemini-provider.service';
+import { OllamaProviderService } from 'src/ai/providers/ollama-provider.service';
+import { OpenAiProviderService } from 'src/ai/providers/openai-provider.service';
+import { AiService } from 'src/ai/services/ai.service';
+
+describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollama & Active Model Matrix', () => {
+  const originalEnv = { ...process.env };
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.AI_PROVIDER_ORDER;
+    delete process.env.OLLAMA_MAC_MINI_URL;
+    delete process.env.OLLAMA_MBP_URL;
+    delete process.env.OLLAMA_URL;
+    delete process.env.OLLAMA_MODEL;
+    delete process.env.OPENAI_MODEL;
+    delete process.env.GEMINI_MODEL;
+    delete process.env.OLLAMA_PROBE_TIMEOUT_MS;
+    delete process.env.OLLAMA_REQUEST_TIMEOUT_MS;
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    global.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('enforces Rule F16 active model catalog with zero deprecated models and expected defaults', () => {
+    expect(AI_MODELS.openai.defaultModel).toBe('gpt-5.4-mini');
+    expect(AI_MODELS.gemini.defaultModel).toBe('gemini-3.8-flash');
+    expect(AI_MODELS.ollama.defaultModel).toBe('gemma4:e4b');
+    expect(DEFAULT_AI_PROVIDER_ORDER).toEqual(['openai', 'gemini', 'ollama']);
+    expect(AI_PROVIDER_ORDER_PRESETS.map((p) => p.id)).toEqual([
+      'openai_first',
+      'local_first',
+      'gemini_first',
+    ]);
+
+    for (const entry of AI_MODEL_CATALOG) {
+      const lowerModel = entry.model.toLowerCase();
+      for (const banned of DEPRECATED_AI_MODEL_PATTERNS) {
+        expect(lowerModel).not.toContain(banned);
+      }
+    }
+
+    expect(
+      AI_MODEL_CATALOG.filter((m) => m.provider === 'openai').map(
+        (m) => m.model,
+      ),
+    ).toEqual(['gpt-5.4-nano', 'gpt-5.4-mini', 'gpt-5.4', 'gpt-5.4-pro']);
+    expect(
+      AI_MODEL_CATALOG.filter((m) => m.provider === 'gemini').map(
+        (m) => m.model,
+      ),
+    ).toEqual([
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
+    ]);
+    expect(
+      AI_MODEL_CATALOG.filter((m) => m.provider === 'ollama').map(
+        (m) => m.model,
+      ),
+    ).toEqual(['gemma4:e4b', 'gemma4:e2b', 'gemma4:12b', 'llama3.2:3b']);
+  });
+
+  it('normalizes configurable provider orders and resolves mutual Gemma 4 E4B <-> E2B fallback pairs', () => {
+    expect(normalizeProviderOrder()).toEqual(['openai', 'gemini', 'ollama']);
+    expect(normalizeProviderOrder(['ollama', 'openai', 'gemini'])).toEqual([
+      'ollama',
+      'openai',
+      'gemini',
+    ]);
+    expect(normalizeProviderOrder(['gemini'])).toEqual([
+      'gemini',
+      'openai',
+      'ollama',
+    ]);
+    expect(normalizeProviderOrder(undefined, 'local, openai, gemini')).toEqual([
+      'ollama',
+      'openai',
+      'gemini',
+    ]);
+
+    expect(resolveOllamaFallbackModels('gemma4:e4b')).toEqual([
+      'gemma4:e4b',
+      'gemma4:e2b',
+    ]);
+    expect(resolveOllamaFallbackModels('gemma4:e2b')).toEqual([
+      'gemma4:e2b',
+      'gemma4:e4b',
+    ]);
+    expect(resolveOllamaFallbackModels('llama3.2:3b')).toEqual(['llama3.2:3b']);
+    expect(resolveProviderForModel('gpt-5.4-pro')).toBe('openai');
+    expect(resolveProviderForModel('gemini-4-neon')).toBe('gemini');
+    expect(resolveProviderForModel('gemma4:e4b')).toBe('ollama');
+    expect(resolveProviderForModel('default')).toBeNull();
+  });
+
+  it('routes Auto mode using configurable providerOrder (default OpenAI->Gemini->Ollama, Local-First, and Gemini-First)', async () => {
+    const callOrder: string[] = [];
+
+    const mockOpenAi = {
+      getChatCompletion: jest.fn().mockImplementation(async () => {
+        callOrder.push('openai');
+        throw new Error('OpenAI unavailable');
+      }),
+      getCompletion: jest.fn(),
+    } as unknown as OpenAiProviderService;
+
+    const mockGemini = {
+      getChatCompletion: jest.fn().mockImplementation(async () => {
+        callOrder.push('gemini');
+        throw new Error('Gemini billing disabled');
+      }),
+      getCompletion: jest.fn(),
+    } as unknown as GeminiProviderService;
+
+    const mockOllama = {
+      getChatCompletionWithMeta: jest.fn().mockImplementation(async () => {
+        callOrder.push('ollama');
+        return {
+          text: '{"reply":"Local answer"}',
+          modelUsed: 'gemma4:e4b',
+          hostUsed: 'http://192.168.1.50:11434',
+        };
+      }),
+      getCompletionWithMeta: jest.fn(),
+      discoverStatus: jest.fn(),
+    } as unknown as OllamaProviderService;
+
+    const aiService = new AiService(mockOllama, mockGemini, mockOpenAi);
+
+    // 1. Default order: OpenAI -> Gemini -> Ollama
+    const res1 = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Hi',
+      'auto',
+      'default',
+    );
+    expect(callOrder).toEqual(['openai', 'gemini', 'ollama']);
+    expect(res1.providerUsed).toBe('ollama');
+    expect(res1.modelUsed).toBe('gemma4:e4b');
+
+    // 2. Local-First order from Settings: Ollama -> OpenAI -> Gemini
+    callOrder.length = 0;
+    const res2 = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Hi',
+      'auto',
+      'default',
+      ['ollama', 'openai', 'gemini'],
+    );
+    expect(callOrder).toEqual(['ollama']);
+    expect(res2.providerUsed).toBe('ollama');
+
+    // 3. Gemini-First order from Settings: Gemini -> OpenAI -> Ollama
+    callOrder.length = 0;
+    (mockOpenAi.getChatCompletion as jest.Mock).mockImplementationOnce(
+      async () => {
+        callOrder.push('openai');
+        return '{"reply":"OpenAI fallback"}';
+      },
+    );
+    const res3 = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Hi',
+      'auto',
+      'default',
+      ['gemini', 'openai', 'ollama'],
+    );
+    expect(callOrder).toEqual(['gemini', 'openai']);
+    expect(res3.providerUsed).toBe('openai');
+    expect(res3.modelUsed).toBe('gpt-5.4-mini');
+
+    // 4. Direct model chip routes straight to that exact provider
+    callOrder.length = 0;
+    (mockOpenAi.getChatCompletion as jest.Mock).mockImplementationOnce(
+      async () => {
+        callOrder.push('openai-direct');
+        return '{"reply":"Direct GPT-5.4 Pro"}';
+      },
+    );
+    const res4 = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Plan my year',
+      'openai',
+      'gpt-5.4-pro',
+      ['ollama', 'gemini', 'openai'],
+    );
+    expect(callOrder).toEqual(['openai-direct']);
+    expect(res4.providerUsed).toBe('openai');
+    expect(res4.modelUsed).toBe('gpt-5.4-pro');
+  });
+
+  it('probes Mac mini -> MBP -> OLLAMA_URL and executes mutual Gemma 4 E4B <-> E2B fallback', async () => {
+    process.env.OLLAMA_MAC_MINI_URL = 'http://192.168.1.50:11434/api/generate';
+    process.env.OLLAMA_MBP_URL = 'http://192.168.1.51:11434/';
+    process.env.OLLAMA_URL = 'http://localhost:11434/api/generate';
+
+    const provider = new OllamaProviderService();
+    expect(provider.getCandidateHosts()).toEqual([
+      'http://192.168.1.50:11434',
+      'http://192.168.1.51:11434',
+      'http://localhost:11434',
+    ]);
+
+    const attemptedGenerateModels: string[] = [];
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === 'http://192.168.1.50:11434/api/tags') {
+          throw new Error('ECONNREFUSED');
+        }
+        if (url === 'http://192.168.1.51:11434/api/tags') {
+          return {
+            ok: true,
+            json: async () => ({
+              models: [
+                { name: 'gemma4:e4b' },
+                { name: 'gemma4:e2b' },
+                { name: 'qwen2.5:7b' },
+              ],
+            }),
+          };
+        }
+        if (url === 'http://192.168.1.51:11434/api/generate') {
+          const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+          const body = JSON.parse(rawBody) as {
+            model?: string;
+          };
+          attemptedGenerateModels.push(body.model || '');
+          // Fail first candidate to prove mutual fallback to the peer model
+          if (attemptedGenerateModels.length === 1) {
+            return {
+              ok: false,
+              status: 500,
+              text: async () => 'OOM loading first model',
+            };
+          }
+          return {
+            ok: true,
+            json: async () => ({
+              response: '{"reply":"Recovered via peer model"}',
+            }),
+          };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+    // Direction 1: E4B -> E2B
+    const e4bFallback = await provider.getChatCompletionWithMeta(
+      'sys',
+      [],
+      'Hello',
+      'gemma4:e4b',
+    );
+    expect(attemptedGenerateModels).toEqual(['gemma4:e4b', 'gemma4:e2b']);
+    expect(e4bFallback.modelUsed).toBe('gemma4:e2b');
+    expect(e4bFallback.hostUsed).toBe('http://192.168.1.51:11434');
+
+    // Direction 2: E2B -> E4B
+    attemptedGenerateModels.length = 0;
+    const e2bFallback = await provider.getChatCompletionWithMeta(
+      'sys',
+      [],
+      'Hello',
+      'gemma4:e2b',
+    );
+    expect(attemptedGenerateModels).toEqual(['gemma4:e2b', 'gemma4:e4b']);
+    expect(e2bFallback.modelUsed).toBe('gemma4:e4b');
+  });
+
+  it('maps GET /ai/models discovery response with dynamic Ollama tags and validates providerOrder via ValidationPipe', async () => {
+    process.env.OPENAI_API_KEY = 'configured-test-key';
+    delete process.env.GEMINI_API_KEY;
+
+    const mockOllama = {
+      discoverStatus: jest.fn().mockResolvedValue({
+        reachable: true,
+        activeHost: 'http://192.168.1.50:11434',
+        hostsChecked: 1,
+        installedModels: ['gemma4:e4b', 'qwen2.5:7b'],
+      }),
+    } as unknown as OllamaProviderService;
+
+    const aiService = new AiService(
+      mockOllama,
+      {} as GeminiProviderService,
+      {} as OpenAiProviderService,
+    );
+    const mapper = new AiChatMapper();
+
+    const discovery = await aiService.discoverAvailableModels();
+    const mapped = mapper.toModelsDiscoveryResponse(discovery);
+
+    expect(mapped.defaultProviderOrder).toEqual(['openai', 'gemini', 'ollama']);
+    expect(mapped.providerOrderPresets).toHaveLength(3);
+    expect(mapped.providers.openai.configured).toBe(true);
+    expect(mapped.providers.gemini.configured).toBe(false);
+    expect(mapped.providers.ollama.reachable).toBe(true);
+
+    const dynamicQwen = mapped.models.find((m) => m.model === 'qwen2.5:7b');
+    expect(dynamicQwen).toBeDefined();
+    expect(dynamicQwen?.discoveredDynamically).toBe(true);
+    expect(dynamicQwen?.available).toBe(true);
+
+    const pipe = new ValidationPipe({ whitelist: true, transform: true });
+    const validDto = (await pipe.transform(
+      {
+        message: 'Check my balance',
+        provider: 'auto',
+        providerOrder: ['ollama', 'openai', 'gemini'],
+      },
+      { type: 'body', metatype: AiChatRequestDto },
+    )) as AiChatRequestDto;
+    expect(validDto.providerOrder).toEqual(['ollama', 'openai', 'gemini']);
+
+    await expect(
+      pipe.transform(
+        {
+          message: 'Check my balance',
+          providerOrder: ['invalid_provider'],
+        },
+        { type: 'body', metatype: AiChatRequestDto },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('builds calm, zero-emoji GBP (£) prompts with zero USD ($) symbols', () => {
+    const chatPrompt = buildSystemPrompt({
+      totalBalance: 1250.5,
+      formattedAccounts: '- HSBC Current (bank): £1250.50',
+    });
+    const insightsPrompt = buildDashboardInsightsPrompt();
+    const emojiRe = /\p{Extended_Pictographic}/u;
+
+    expect(chatPrompt).toContain('TOTAL NET WORTH: £1250.50');
+    expect(chatPrompt).toContain('£');
+    expect(chatPrompt).not.toContain('TOTAL NET WORTH: $');
+    expect(emojiRe.test(chatPrompt)).toBe(false);
+
+    expect(insightsPrompt).toContain('£');
+    expect(insightsPrompt).not.toContain('use "$"');
+    expect(emojiRe.test(insightsPrompt)).toBe(false);
+  });
+});

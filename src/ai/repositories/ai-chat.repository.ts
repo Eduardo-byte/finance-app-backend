@@ -4,10 +4,6 @@ import { User } from '@supabase/supabase-js';
 import {
   Account,
   Category,
-  Transaction,
-  Budget,
-  RecurringBill,
-  SavingGoal,
   AgentAction,
   getStringParam,
   getFloatParam,
@@ -30,49 +26,7 @@ export class AiChatRepository {
     return data.user;
   }
 
-  // --- Dynamic AI Fetch Actions ---
-
-  async fetchHouseholdMembers(): Promise<
-    { id: string; display_name: string }[]
-  > {
-    const { data: memberRecs } = await this.getClient()
-      .from('household_members')
-      .select('household_id');
-
-    interface HouseholdMemberRecord {
-      household_id: string;
-      user_id: string;
-    }
-
-    interface HouseholdMemberQueryResult {
-      user_id: string;
-      profiles: {
-        first_name: string | null;
-        email: string | null;
-      } | null;
-    }
-
-    const householdId = (
-      memberRecs as unknown as HouseholdMemberRecord[] | null
-    )?.[0]?.household_id;
-    if (!householdId) return [];
-
-    const { data: members } = await this.getClient()
-      .from('household_members')
-      .select('user_id, profiles(first_name, email)')
-      .eq('household_id', householdId);
-
-    return (
-      (members as unknown as HouseholdMemberQueryResult[] | null)?.map((m) => {
-        const p = m.profiles;
-        const name = p?.first_name || p?.email?.split('@')[0] || 'Member';
-        return {
-          id: m.user_id,
-          display_name: name.charAt(0).toUpperCase() + name.slice(1),
-        };
-      }) || []
-    );
-  }
+  // --- Legacy Helper Queries (used only by legacy write confirmation until Milestone 9B.3) ---
 
   async fetchAccounts(): Promise<Account[]> {
     const res = await this.getClient().from('accounts').select('*');
@@ -84,39 +38,6 @@ export class AiChatRepository {
     const res = await this.getClient().from('categories').select('*');
     if (res.error) throw res.error;
     return (res.data as Category[]) || [];
-  }
-
-  async fetchTransactions(limit: number): Promise<Transaction[]> {
-    const res = await this.getClient()
-      .from('transactions')
-      .select('*, categories(name)')
-      .order('date', { ascending: false })
-      .limit(limit);
-    if (res.error) throw res.error;
-    return (res.data as Transaction[]) || [];
-  }
-
-  async fetchBudgets(): Promise<Budget[]> {
-    const res = await this.getClient()
-      .from('budgets')
-      .select('*, categories(name)');
-    if (res.error) throw res.error;
-    return (res.data as Budget[]) || [];
-  }
-
-  async fetchSavingGoals(): Promise<SavingGoal[]> {
-    const res = await this.getClient().from('saving_goals').select('*');
-    if (res.error) throw res.error;
-    return (res.data as SavingGoal[]) || [];
-  }
-
-  async fetchRecurringBills(): Promise<RecurringBill[]> {
-    const res = await this.getClient()
-      .from('recurring_transactions')
-      .select('*')
-      .eq('is_active', true);
-    if (res.error) throw res.error;
-    return (res.data as RecurringBill[]) || [];
   }
 
   // --- AI Mutation Actions ---

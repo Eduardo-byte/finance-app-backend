@@ -24,6 +24,7 @@ import { DebtsModule } from './module/debts/debts.module';
 import { ForecastModule } from './module/forecast/forecast.module';
 import { ScenariosModule } from './module/scenarios/scenarios.module';
 import { ImportsModule } from './module/imports/imports.module';
+import { AlertsModule } from './module/alerts/alerts.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database/database.controller';
 import { DatabaseMapper } from './mappers/database/database.mapper';
@@ -43,6 +44,7 @@ import { DatabaseMapper } from './mappers/database/database.mapper';
     ForecastModule,
     ScenariosModule,
     ImportsModule,
+    AlertsModule,
     UserModule,
     AccountsModule,
     TransactionsModule,

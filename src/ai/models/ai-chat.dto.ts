@@ -2,12 +2,18 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   ValidateNested,
 } from 'class-validator';
+import {
+  VALID_AI_FALLBACK_PROVIDERS,
+  type AiCloudOrLocalProvider,
+  type AiProviderOrderPreset,
+} from '../core/models';
 
 export class ChatMessageDto {
   @IsString()
@@ -36,6 +42,15 @@ export class AiChatRequestDto {
   @IsOptional()
   @IsString()
   model?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsIn(Array.from(VALID_AI_FALLBACK_PROVIDERS), {
+    each: true,
+    message:
+      'providerOrder entries must each be one of: openai, gemini, ollama.',
+  })
+  providerOrder?: AiCloudOrLocalProvider[];
 }
 
 export class ConfirmActionDraftDto {
@@ -108,4 +123,34 @@ export class ConfirmActionDraftDto {
   @IsOptional()
   @IsBoolean()
   needsConfirmation?: boolean;
+}
+
+export interface AiModelOptionDto {
+  id: string;
+  name: string;
+  provider: 'auto' | AiCloudOrLocalProvider;
+  model: string;
+  group: 'smart_default' | 'openai' | 'gemini' | 'ollama';
+  tier: string;
+  bestFor: string;
+  isDefault: boolean;
+  available: boolean;
+  discoveredDynamically: boolean;
+}
+
+export interface AiModelsDiscoveryResponseDto {
+  defaultProviderOrder: AiCloudOrLocalProvider[];
+  providerOrderPresets: AiProviderOrderPreset[];
+  providers: {
+    openai: { configured: boolean; defaultModel: string };
+    gemini: { configured: boolean; defaultModel: string };
+    ollama: {
+      reachable: boolean;
+      activeHost: string | null;
+      hostsChecked: number;
+      installedModels: string[];
+      defaultModel: string;
+    };
+  };
+  models: AiModelOptionDto[];
 }

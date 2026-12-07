@@ -1,10 +1,17 @@
-import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common';
+import { User } from '@supabase/supabase-js';
+import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
 import {
   AiChatRequestDto,
+  AiModelsDiscoveryResponseDto,
   ConfirmActionDraftDto,
 } from 'src/ai/models/ai-chat.dto';
 import { AiChatService } from 'src/ai/services/ai-chat.service';
+
+export interface AuthenticatedAiRequest extends Request {
+  user?: User;
+}
 
 @UseGuards(AuthGuard)
 @Controller('ai')
@@ -13,12 +20,28 @@ export class AiChatController {
     // Initialized
   }
 
+  @Get('models')
+  async getModels(): Promise<AiModelsDiscoveryResponseDto> {
+    return this.aiChatService.getAvailableModels();
+  }
+
   @Post('chat')
   async processChat(
     @Body() body: AiChatRequestDto,
+    @Req() req?: AuthenticatedAiRequest,
   ): Promise<Record<string, unknown>> {
-    const { message, history = [], provider, model } = body;
-    return this.aiChatService.processChat(message, history, provider, model);
+    const { message, history = [], provider, model, providerOrder } = body;
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
+    return this.aiChatService.processChat(
+      message,
+      history,
+      provider,
+      model,
+      providerOrder,
+      caller,
+    );
   }
 
   @Post('confirm-action')

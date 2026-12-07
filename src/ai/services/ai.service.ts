@@ -1,7 +1,35 @@
 import { Injectable } from '@nestjs/common';
-import { OllamaProviderService } from '../providers/ollama-provider.service';
+import {
+  AI_MODEL_CATALOG,
+  AI_MODELS,
+  AI_PROVIDER_ORDER_PRESETS,
+  AiCloudOrLocalProvider,
+  normalizeProviderOrder,
+  resolveProviderForModel,
+} from '../core/models';
+import {
+  OllamaHostDiscoveryResult,
+  OllamaProviderService,
+} from '../providers/ollama-provider.service';
 import { GeminiProviderService } from '../providers/gemini-provider.service';
 import { OpenAiProviderService } from '../providers/openai-provider.service';
+
+export interface AiCompletionResult {
+  responseText: string;
+  providerUsed: AiCloudOrLocalProvider;
+  modelUsed: string;
+}
+
+export interface AiModelsDiscoveryData {
+  defaultProviderOrder: AiCloudOrLocalProvider[];
+  presets: typeof AI_PROVIDER_ORDER_PRESETS;
+  catalog: typeof AI_MODEL_CATALOG;
+  providers: {
+    openai: { configured: boolean; defaultModel: string };
+    gemini: { configured: boolean; defaultModel: string };
+    ollama: OllamaHostDiscoveryResult & { defaultModel: string };
+  };
+}
 
 @Injectable()
 export class AiService {
@@ -11,131 +39,184 @@ export class AiService {
     private readonly openaiProvider: OpenAiProviderService,
   ) {}
 
-  /**
-   * Helper to detect if a specific model belongs to a provider
-   */
-  private getProviderForModel(
+  private resolveDefaultModelForProvider(
+    provider: AiCloudOrLocalProvider,
+  ): string {
+    if (provider === 'openai') {
+      return process.env.OPENAI_MODEL?.trim() || AI_MODELS.openai.defaultModel;
+    }
+    if (provider === 'gemini') {
+      return process.env.GEMINI_MODEL?.trim() || AI_MODELS.gemini.defaultModel;
+    }
+    return process.env.OLLAMA_MODEL?.trim() || AI_MODELS.ollama.defaultModel;
+  }
+
+  private resolveDirectProvider(
+    preferredProvider?: string,
     model?: string,
-  ): 'openai' | 'gemini' | 'ollama' | null {
-    if (!model || model === 'default') return null;
-
-    const lowerModel = model.toLowerCase();
-    if (
-      lowerModel.startsWith('gpt-') ||
-      lowerModel.includes('openai') ||
-      lowerModel.includes('text-davinci') ||
-      lowerModel.includes('gpt-5')
-    ) {
-      return 'openai';
+  ): AiCloudOrLocalProvider | null {
+    const modelProvider = resolveProviderForModel(model);
+    if (modelProvider) {
+      return modelProvider;
     }
 
-    if (lowerModel.startsWith('gemini-') || lowerModel.includes('google')) {
-      return 'gemini';
-    }
-
-    if (
-      lowerModel.includes('gemma') ||
-      lowerModel.includes('llama') ||
-      lowerModel.includes('mistral') ||
-      lowerModel.includes('ollama') ||
-      lowerModel.includes('qwen') ||
-      lowerModel.includes('phi3')
-    ) {
-      return 'ollama';
-    }
-
+    const normalized = preferredProvider?.trim().toLowerCase();
+    if (normalized === 'openai') return 'openai';
+    if (normalized === 'gemini') return 'gemini';
+    if (normalized === 'ollama' || normalized === 'local-chat') return 'ollama';
     return null;
   }
 
+  private async invokeSingleCompletion(
+    provider: AiCloudOrLocalProvider,
+    systemPrompt: string,
+    userPrompt: string,
+    model?: string,
+  ): Promise<AiCompletionResult> {
+    const targetModel =
+      model && model !== 'default'
+        ? model
+        : this.resolveDefaultModelForProvider(provider);
+
+    if (provider === 'openai') {
+      const responseText = await this.openaiProvider.getCompletion(
+        systemPrompt,
+        userPrompt,
+        model,
+      );
+      return { responseText, providerUsed: 'openai', modelUsed: targetModel };
+    }
+
+    if (provider === 'gemini') {
+      const responseText = await this.geminiProvider.getCompletion(
+        systemPrompt,
+        userPrompt,
+        model,
+      );
+      return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
+    }
+
+    if (typeof this.ollamaProvider.getCompletionWithMeta === 'function') {
+      const res = await this.ollamaProvider.getCompletionWithMeta(
+        systemPrompt,
+        userPrompt,
+        model,
+      );
+      return {
+        responseText: res.text,
+        providerUsed: 'ollama',
+        modelUsed: res.modelUsed,
+      };
+    }
+
+    const responseText = await this.ollamaProvider.getCompletion(
+      systemPrompt,
+      userPrompt,
+      model,
+    );
+    return { responseText, providerUsed: 'ollama', modelUsed: targetModel };
+  }
+
+  private async invokeSingleChatCompletion(
+    provider: AiCloudOrLocalProvider,
+    systemPrompt: string,
+    history: { role: string; content: string }[],
+    message: string,
+    model?: string,
+  ): Promise<AiCompletionResult> {
+    const targetModel =
+      model && model !== 'default'
+        ? model
+        : this.resolveDefaultModelForProvider(provider);
+
+    if (provider === 'openai') {
+      const responseText = await this.openaiProvider.getChatCompletion(
+        systemPrompt,
+        history,
+        message,
+        model,
+      );
+      return { responseText, providerUsed: 'openai', modelUsed: targetModel };
+    }
+
+    if (provider === 'gemini') {
+      const responseText = await this.geminiProvider.getChatCompletion(
+        systemPrompt,
+        history,
+        message,
+        model,
+      );
+      return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
+    }
+
+    if (typeof this.ollamaProvider.getChatCompletionWithMeta === 'function') {
+      const res = await this.ollamaProvider.getChatCompletionWithMeta(
+        systemPrompt,
+        history,
+        message,
+        model,
+      );
+      return {
+        responseText: res.text,
+        providerUsed: 'ollama',
+        modelUsed: res.modelUsed,
+      };
+    }
+
+    const responseText = await this.ollamaProvider.getChatCompletion(
+      systemPrompt,
+      history,
+      message,
+      model,
+    );
+    return { responseText, providerUsed: 'ollama', modelUsed: targetModel };
+  }
+
   /**
-   * Core Orchestration: Routes straight to chosen provider if a specific model or provider
-   * is targeted, or falls back to OpenAI -> Gemini -> Ollama/LLaMA if 'local' is preferred.
+   * Core Orchestration:
+   * - Routes straight to the chosen provider if a specific model or provider is targeted.
+   * - Otherwise walks the configurable providerOrder (default: OpenAI -> Gemini -> Ollama),
+   *   which can be switched in Settings (e.g. Local First or Gemini First) or via AI_PROVIDER_ORDER.
    */
   async getAiCompletion(
     systemPrompt: string,
     userPrompt: string,
-    preferredProvider = 'local',
+    preferredProvider = 'auto',
     model?: string,
-  ): Promise<{ responseText: string; providerUsed: string }> {
-    // 1. Detect if a specific model is targeted
-    const modelProvider = this.getProviderForModel(model);
-    const targetProvider = modelProvider || preferredProvider;
-
-    // Direct Routing for OpenAI
-    if (targetProvider === 'openai') {
-      const response = await this.openaiProvider.getCompletion(
+    providerOrder?: readonly string[],
+  ): Promise<AiCompletionResult> {
+    const directProvider = this.resolveDirectProvider(preferredProvider, model);
+    if (directProvider) {
+      return this.invokeSingleCompletion(
+        directProvider,
         systemPrompt,
         userPrompt,
         model,
       );
-      return { responseText: response, providerUsed: 'openai' };
     }
 
-    // Direct Routing for Gemini
-    if (targetProvider === 'gemini') {
-      const response = await this.geminiProvider.getCompletion(
-        systemPrompt,
-        userPrompt,
-        model,
+    const normalizedPreferred =
+      preferredProvider?.trim().toLowerCase() || 'auto';
+    if (normalizedPreferred === 'auto' || normalizedPreferred === 'local') {
+      const chain = normalizeProviderOrder(
+        providerOrder,
+        process.env.AI_PROVIDER_ORDER,
       );
-      return { responseText: response, providerUsed: 'gemini' };
-    }
 
-    // Direct Routing for Ollama
-    if (targetProvider === 'ollama') {
-      const response = await this.ollamaProvider.getCompletion(
-        systemPrompt,
-        userPrompt,
-        model,
-      );
-      return { responseText: response, providerUsed: 'ollama' };
-    }
-
-    // 2. Fallback Chain: OpenAI -> Gemini -> Ollama/LLaMA
-    if (preferredProvider === 'local') {
-      // 2a. Try OpenAI
-      try {
-        const response = await this.openaiProvider.getCompletion(
-          systemPrompt,
-          userPrompt,
-          model,
-        );
-        return { responseText: response, providerUsed: 'openai' };
-      } catch (err) {
-        console.warn(
-          'OpenAI completion failed. Checking Google Gemini...',
-          err instanceof Error ? err.message : err,
-        );
-      }
-
-      // 2b. Try Google Gemini
-      try {
-        const response = await this.geminiProvider.getCompletion(
-          systemPrompt,
-          userPrompt,
-          model,
-        );
-        return { responseText: response, providerUsed: 'gemini' };
-      } catch (err) {
-        console.warn(
-          'Gemini completion failed. Checking Local Ollama...',
-          err instanceof Error ? err.message : err,
-        );
-      }
-
-      // 2c. Try Local Ollama/LLaMA
-      try {
-        const response = await this.ollamaProvider.getCompletion(
-          systemPrompt,
-          userPrompt,
-          model,
-        );
-        return { responseText: response, providerUsed: 'ollama' };
-      } catch (err) {
-        console.error(
-          'Ollama completion failed inside fallback chain:',
-          err instanceof Error ? err.message : err,
-        );
+      for (const provider of chain) {
+        try {
+          return await this.invokeSingleCompletion(
+            provider,
+            systemPrompt,
+            userPrompt,
+            undefined,
+          );
+        } catch (err) {
+          console.warn(
+            `[AiService] Provider "${provider}" failed in fallback chain (${chain.join(' -> ')}):`,
+            err instanceof Error ? err.message : err,
+          );
+        }
       }
     }
 
@@ -145,105 +226,93 @@ export class AiService {
   }
 
   /**
-   * Specifically for Chat, supporting detailed conversation histories
+   * Chat Orchestration supporting multi-turn conversation histories and
+   * user-configurable provider fallback priority.
    */
   async getAiChatCompletion(
     systemPrompt: string,
     history: { role: string; content: string }[],
     message: string,
-    preferredProvider = 'local',
+    preferredProvider = 'auto',
     model?: string,
-  ): Promise<{ responseText: string; providerUsed: string }> {
-    // 1. Detect if a specific model is targeted
-    const modelProvider = this.getProviderForModel(model);
-    const targetProvider = modelProvider || preferredProvider;
-
-    // Direct Routing for OpenAI
-    if (targetProvider === 'openai') {
-      const response = await this.openaiProvider.getChatCompletion(
+    providerOrder?: readonly string[],
+  ): Promise<AiCompletionResult> {
+    const directProvider = this.resolveDirectProvider(preferredProvider, model);
+    if (directProvider) {
+      return this.invokeSingleChatCompletion(
+        directProvider,
         systemPrompt,
         history,
         message,
         model,
       );
-      return { responseText: response, providerUsed: 'openai' };
     }
 
-    // Direct Routing for Gemini
-    if (targetProvider === 'gemini') {
-      const response = await this.geminiProvider.getChatCompletion(
-        systemPrompt,
-        history,
-        message,
-        model,
+    const normalizedPreferred =
+      preferredProvider?.trim().toLowerCase() || 'auto';
+    if (normalizedPreferred === 'auto' || normalizedPreferred === 'local') {
+      const chain = normalizeProviderOrder(
+        providerOrder,
+        process.env.AI_PROVIDER_ORDER,
       );
-      return { responseText: response, providerUsed: 'gemini' };
-    }
 
-    // Direct Routing for Ollama / Local
-    if (targetProvider === 'ollama' || targetProvider === 'local-chat') {
-      const response = await this.ollamaProvider.getChatCompletion(
-        systemPrompt,
-        history,
-        message,
-        model,
-      );
-      return { responseText: response, providerUsed: 'ollama' };
-    }
-
-    // 2. Fallback Chain: OpenAI -> Gemini -> Ollama/LLaMA
-    if (preferredProvider === 'local') {
-      // 2a. Try OpenAI
-      try {
-        const response = await this.openaiProvider.getChatCompletion(
-          systemPrompt,
-          history,
-          message,
-          model,
-        );
-        return { responseText: response, providerUsed: 'openai' };
-      } catch (err) {
-        console.warn(
-          'OpenAI chat failed. Checking Google Gemini...',
-          err instanceof Error ? err.message : err,
-        );
-      }
-
-      // 2b. Try Google Gemini
-      try {
-        const response = await this.geminiProvider.getChatCompletion(
-          systemPrompt,
-          history,
-          message,
-          model,
-        );
-        return { responseText: response, providerUsed: 'gemini' };
-      } catch (err) {
-        console.warn(
-          'Gemini chat failed. Checking Local Ollama...',
-          err instanceof Error ? err.message : err,
-        );
-      }
-
-      // 2c. Try Local Ollama/LLaMA
-      try {
-        const response = await this.ollamaProvider.getChatCompletion(
-          systemPrompt,
-          history,
-          message,
-          model,
-        );
-        return { responseText: response, providerUsed: 'ollama' };
-      } catch (err) {
-        console.error(
-          'Ollama chat failed inside fallback chain:',
-          err instanceof Error ? err.message : err,
-        );
+      for (const provider of chain) {
+        try {
+          return await this.invokeSingleChatCompletion(
+            provider,
+            systemPrompt,
+            history,
+            message,
+            undefined,
+          );
+        } catch (err) {
+          console.warn(
+            `[AiService] Chat provider "${provider}" failed in fallback chain (${chain.join(' -> ')}):`,
+            err instanceof Error ? err.message : err,
+          );
+        }
       }
     }
 
     throw new Error(
       'All AI providers are currently unavailable, unconfigured, or mismatching model settings.',
     );
+  }
+
+  async discoverAvailableModels(): Promise<AiModelsDiscoveryData> {
+    const defaultProviderOrder = normalizeProviderOrder(
+      undefined,
+      process.env.AI_PROVIDER_ORDER,
+    );
+
+    const ollamaStatus: OllamaHostDiscoveryResult =
+      typeof this.ollamaProvider.discoverStatus === 'function'
+        ? await this.ollamaProvider.discoverStatus()
+        : {
+            reachable: false,
+            activeHost: null,
+            hostsChecked: 0,
+            installedModels: [],
+          };
+
+    return {
+      defaultProviderOrder,
+      presets: AI_PROVIDER_ORDER_PRESETS,
+      catalog: AI_MODEL_CATALOG,
+      providers: {
+        openai: {
+          configured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+          defaultModel: this.resolveDefaultModelForProvider('openai'),
+        },
+        gemini: {
+          configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+          defaultModel: this.resolveDefaultModelForProvider('gemini'),
+        },
+        ollama: {
+          ...ollamaStatus,
+          defaultModel: this.resolveDefaultModelForProvider('ollama'),
+        },
+      },
+    };
   }
 }

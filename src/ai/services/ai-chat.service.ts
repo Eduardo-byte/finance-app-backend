@@ -2,18 +2,35 @@ import { Injectable, Optional } from '@nestjs/common';
 import { AiService } from 'src/ai/services/ai.service';
 import { AiChatRepository } from 'src/ai/repositories/ai-chat.repository';
 import {
+  Account,
   AgentData,
   AgentAction,
+  Category,
   getStringParam,
   getFloatParam,
 } from '../core/types';
 import { buildSystemPrompt } from '../core/prompts';
-import { AiChatMapper, AiFetchedState } from '../mappers/ai-chat.mapper';
+import {
+  AiChatMapper,
+  AiFetchedState,
+  createEmptyAiFetchedState,
+} from '../mappers/ai-chat.mapper';
+import { AiModelsDiscoveryResponseDto } from '../models/ai-chat.dto';
 import { AiToolRegistry } from './tool-registry.service';
 import { AiActionRouter } from './action-router.service';
+import {
+  AiCallerContext,
+  AiHouseholdMemberRef,
+  AiToolExecutorService,
+} from './ai-tool-executor.service';
 import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
 
 type FetchedState = AiFetchedState;
+
+function getRecordString(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  return typeof value === 'string' ? value : '';
+}
 
 @Injectable()
 export class AiChatService {
@@ -25,51 +42,57 @@ export class AiChatService {
     private readonly aiActionRouter: AiActionRouter,
     @Optional()
     private readonly aiChatMapper: AiChatMapper = new AiChatMapper(),
+    @Optional()
+    private readonly aiToolExecutor?: AiToolExecutorService,
   ) {
     // Initialized
+  }
+
+  async getAvailableModels(): Promise<AiModelsDiscoveryResponseDto> {
+    const discovery = await this.aiService.discoverAvailableModels();
+    return this.aiChatMapper.toModelsDiscoveryResponse(discovery);
+  }
+
+  private async resolveCaller(
+    caller?: AiCallerContext,
+  ): Promise<AiCallerContext> {
+    if (caller?.id) {
+      return caller;
+    }
+    const user = await this.aiChatRepository.getUser();
+    return { id: user.id, email: user.email };
   }
 
   async processChat(
     message: string,
     history: { role: string; content: string }[],
-    provider = 'local',
+    provider = 'auto',
     model?: string,
+    providerOrder?: readonly string[],
+    caller?: AiCallerContext,
   ): Promise<Record<string, unknown>> {
-    const fetchedState: FetchedState = {
-      accounts: { loaded: false, data: null },
-      categories: { loaded: false, data: null },
-      recentTransactions: { loaded: false, data: null },
-      budgets: { loaded: false, data: null },
-      recurringBills: { loaded: false, data: null },
-      savingGoals: { loaded: false, data: null },
-    };
+    const fetchedState: FetchedState = createEmptyAiFetchedState();
+    const activeUser = await this.resolveCaller(caller);
 
     let reply = '';
+    let lastProviderUsed: string | undefined;
+    let lastModelUsed: string | undefined;
     const lastActionResult: Record<string, unknown> | null = null;
     const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
     let lastAgentData: AgentData | null = null;
 
-    // Proactively preload accounts, categories, and household members to eliminate hallucinations
-    let householdMembers: { id: string; display_name: string }[] = [];
-    try {
-      householdMembers = await this.aiChatRepository.fetchHouseholdMembers();
-    } catch (err) {
-      console.warn('Error pre-loading household members:', err);
-    }
-
-    try {
-      const accountsRes = await this.aiChatRepository.fetchAccounts();
-      fetchedState.accounts = { loaded: true, data: accountsRes };
-    } catch (err) {
-      console.warn('Error pre-loading accounts:', err);
-    }
-
-    try {
-      const categoriesRes = await this.aiChatRepository.fetchCategories();
-      fetchedState.categories = { loaded: true, data: categoriesRes };
-    } catch (err) {
-      console.warn('Error pre-loading categories:', err);
+    // Proactively preload accounts, categories, profile, and household members via real Services
+    let householdMembers: AiHouseholdMemberRef[] = [];
+    if (this.aiToolExecutor) {
+      try {
+        householdMembers = await this.aiToolExecutor.preloadCoreContext(
+          fetchedState,
+          activeUser,
+        );
+      } catch (err) {
+        console.warn('Error pre-loading core AI context:', err);
+      }
     }
 
     const MAX_TURNS = 5;
@@ -80,13 +103,17 @@ export class AiChatService {
       );
       const systemPrompt = buildSystemPrompt(systemContext);
 
-      const { responseText } = await this.aiService.getAiChatCompletion(
+      const completion = await this.aiService.getAiChatCompletion(
         systemPrompt,
         currentHistory,
         message,
         provider,
         model,
+        providerOrder,
       );
+      const { responseText } = completion;
+      lastProviderUsed = completion.providerUsed;
+      lastModelUsed = completion.modelUsed;
 
       console.log(`[Turn ${turn}] AI Copilot Agent Response:`, responseText);
       const agentData = this.cleanAndParseJson(
@@ -125,86 +152,49 @@ export class AiChatService {
 
       let hasFetchActions = false;
 
-      // Check if there is any mutation action
+      // Ensure accounts & categories are loaded via real Services before mapping any mutation
       const hasMutation = actions.some(
         (act) => this.aiActionRouter.routeAction(act) === 'mutation',
       );
 
-      if (hasMutation) {
+      if (hasMutation && this.aiToolExecutor) {
         if (!fetchedState.categories.loaded) {
-          const res = await this.aiChatRepository.fetchCategories();
-          fetchedState.categories = {
-            loaded: true,
-            data: res,
-          };
+          await this.aiToolExecutor.executeReadTool(
+            { type: 'get_categories', parameters: {} },
+            fetchedState,
+            activeUser,
+          );
         }
         if (!fetchedState.accounts.loaded) {
-          const res = await this.aiChatRepository.fetchAccounts();
-          fetchedState.accounts = { loaded: true, data: res };
+          await this.aiToolExecutor.executeReadTool(
+            { type: 'get_accounts', parameters: {} },
+            fetchedState,
+            activeUser,
+          );
         }
       }
 
-      let returnedDraftResult: any = null;
+      let returnedDraftResult: Record<string, unknown> | null = null;
 
       for (const action of actions) {
-        const { type, parameters = {} } = action;
         const routeType = this.aiActionRouter.routeAction(action);
 
         if (routeType === 'fetch') {
-          if (type === 'fetch_accounts') {
-            const res = await this.aiChatRepository.fetchAccounts();
-            fetchedState.accounts = { loaded: true, data: res };
-            hasFetchActions = true;
-            console.log('AI Agent dynamically executed: fetch_accounts');
-          } else if (type === 'fetch_categories') {
-            const res = await this.aiChatRepository.fetchCategories();
-            fetchedState.categories = {
-              loaded: true,
-              data: res,
-            };
-            hasFetchActions = true;
-            console.log('AI Agent dynamically executed: fetch_categories');
-          } else if (type === 'fetch_transactions') {
-            const limit =
-              typeof parameters.limit === 'number' ? parameters.limit : 15;
-            const res = await this.aiChatRepository.fetchTransactions(limit);
-            fetchedState.recentTransactions = {
-              loaded: true,
-              data: res,
-            };
-            hasFetchActions = true;
-            console.log(
-              `AI Agent dynamically executed: fetch_transactions (limit: ${limit})`,
+          if (this.aiToolExecutor) {
+            const executed = await this.aiToolExecutor.executeReadTool(
+              action,
+              fetchedState,
+              activeUser,
             );
-          } else if (type === 'fetch_budgets') {
-            const res = await this.aiChatRepository.fetchBudgets();
-            fetchedState.budgets = { loaded: true, data: res };
-            hasFetchActions = true;
-            console.log('AI Agent dynamically executed: fetch_budgets');
-          } else if (type === 'fetch_saving_goals') {
-            const res = await this.aiChatRepository.fetchSavingGoals();
-            fetchedState.savingGoals = {
-              loaded: true,
-              data: res,
-            };
-            hasFetchActions = true;
-            console.log('AI Agent dynamically executed: fetch_saving_goals');
-          } else if (
-            type === 'fetch_recurring_transactions' ||
-            type === 'fetch_recurring_bills'
-          ) {
-            const res = await this.aiChatRepository.fetchRecurringBills();
-            fetchedState.recurringBills = {
-              loaded: true,
-              data: res,
-            };
-            hasFetchActions = true;
-            console.log(
-              'AI Agent dynamically executed: fetch_recurring_transactions',
-            );
+            if (executed) {
+              hasFetchActions = true;
+              console.log(
+                `AI Agent dynamically executed service-backed read tool: ${action.type}`,
+              );
+            }
           }
         } else if (routeType === 'mutation') {
-          // Mutation action - INSTEAD of executing directly, we convert it into a DRAFT returned to the client!
+          // Mutation action - INSTEAD of executing directly, convert into a DRAFT returned to client
           const draft = this.mapActionToDraft(action, fetchedState);
           if (draft) {
             returnedDraftResult = {
@@ -217,14 +207,17 @@ export class AiChatService {
               actionsExecuted: [],
               draft,
               choices: agentData.choices || null,
+              ...(lastProviderUsed ? { providerUsed: lastProviderUsed } : {}),
+              ...(lastModelUsed ? { modelUsed: lastModelUsed } : {}),
             };
             break;
           } else {
-            // For non-transaction mutations (like create_account, create_category, create_budget, etc.)
-            // we execute them directly on behalf of the AI!
+            // Temporary legacy path — replaced by 100% universal service-backed drafts in Milestone 9B.3
             const user = await this.aiChatRepository.getUser();
-            const accounts = fetchedState.accounts.data || [];
-            const categories = fetchedState.categories.data || [];
+            const accounts = (fetchedState.accounts.data ||
+              []) as unknown as Account[];
+            const categories = (fetchedState.categories.data ||
+              []) as unknown as Category[];
 
             const result = await this.aiChatRepository.executeAction(
               action,
@@ -240,7 +233,7 @@ export class AiChatService {
       }
 
       if (returnedDraftResult) {
-        return returnedDraftResult as Record<string, unknown>;
+        return returnedDraftResult;
       }
 
       if (hasFetchActions) {
@@ -250,7 +243,7 @@ export class AiChatService {
           {
             role: 'system',
             content:
-              'Requested fetch actions executed successfully. The requested data has been loaded into your system context. Please proceed to answer the user’s query.',
+              'Requested service-backed read/simulation tools executed successfully. The updated confirmed facts and projections are now loaded into your system context with exact UUIDs. Proceed to answer the user clearly in GBP (£).',
           },
         ];
         reply = agentData.reply;
@@ -265,6 +258,8 @@ export class AiChatService {
       actionExecuted: lastActionResult,
       actionsExecuted: actionsExecutedResults,
       choices: lastAgentData?.choices || null,
+      providerUsed: lastProviderUsed,
+      modelUsed: lastModelUsed,
     });
   }
 
@@ -291,7 +286,7 @@ export class AiChatService {
   private mapActionToDraft(
     action: { type: string; parameters?: Record<string, unknown> },
     fetchedState: FetchedState,
-  ): Record<string, any> | null {
+  ): Record<string, unknown> | null {
     const type = action.type;
     const parameters = action.parameters || {};
 
@@ -326,10 +321,12 @@ export class AiChatService {
         fetchedState.categories.data
       ) {
         const matched = fetchedState.categories.data.find(
-          (c) => c.name.toLowerCase() === categoryName.toLowerCase(),
+          (c) =>
+            getRecordString(c, 'name').toLowerCase() ===
+            categoryName.toLowerCase(),
         );
         if (matched) {
-          categoryId = matched.id;
+          categoryId = getRecordString(matched, 'id') || undefined;
         }
       }
 
@@ -346,22 +343,23 @@ export class AiChatService {
         fetchedState.accounts.data
       ) {
         const matched = fetchedState.accounts.data.find((a) =>
-          a.name.toLowerCase().includes(accountNameParam.toLowerCase()),
+          getRecordString(a, 'name')
+            .toLowerCase()
+            .includes(accountNameParam.toLowerCase()),
         );
         if (matched) {
-          accountId = matched.id;
+          accountId = getRecordString(matched, 'id') || undefined;
         }
       }
 
-      // Fallback: If only one account exists, use it. If multiple, don't guess (the prompt rule will handle this)
       if (
         !accountId &&
         fetchedState.accounts.loaded &&
-        fetchedState.accounts.data
+        fetchedState.accounts.data &&
+        fetchedState.accounts.data.length === 1
       ) {
-        if (fetchedState.accounts.data.length === 1) {
-          accountId = fetchedState.accounts.data[0].id;
-        }
+        accountId =
+          getRecordString(fetchedState.accounts.data[0], 'id') || undefined;
       }
 
       const scopeParam = getStringParam(parameters, [
@@ -373,7 +371,7 @@ export class AiChatService {
         scopeParam === 'shared' ||
         scopeParam === 'household'
           ? scopeParam
-          : 'household'; // default scope as per PRD/rules
+          : 'household';
 
       // Resolve Saving Goal ID if type is saving
       let savingGoalId: string | undefined;
@@ -389,10 +387,12 @@ export class AiChatService {
         fetchedState.savingGoals.data
       ) {
         const matched = fetchedState.savingGoals.data.find((s) =>
-          s.name.toLowerCase().includes(savingGoalNameParam.toLowerCase()),
+          getRecordString(s, 'name')
+            .toLowerCase()
+            .includes(savingGoalNameParam.toLowerCase()),
         );
         if (matched) {
-          savingGoalId = matched.id;
+          savingGoalId = getRecordString(matched, 'id') || undefined;
         }
       }
 

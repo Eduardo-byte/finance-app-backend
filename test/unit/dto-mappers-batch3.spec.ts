@@ -410,7 +410,8 @@ describe('Batch 3 DTO ValidationPipe & Pure Mappers (Final 7 Domains)', () => {
         [{ id: 'u1', display_name: 'Eduardo' }],
       );
       expect(ctx.totalBalance).toBe(1200);
-      expect(ctx.formattedAccounts).toContain('HSBC (bank): 1200.00');
+      expect(ctx.formattedAccounts).toContain('[UUID: "a1"] HSBC');
+      expect(ctx.formattedAccounts).toContain('£1200.00');
       expect(ctx.householdMembers).toEqual([
         { id: 'u1', displayName: 'Eduardo' },
       ]);
