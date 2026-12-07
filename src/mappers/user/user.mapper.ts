@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { normalizeProviderOrder } from 'src/ai/core/models';
 import {
   UpdateUserProfileDto,
   UserDto,
@@ -34,7 +35,23 @@ export class UserMapper {
   }
 
   toProfileResponse(row: Record<string, unknown>): UserProfileResponseDto {
-    return { ...row };
+    const result: UserProfileResponseDto = { ...row };
+    if (typeof row.show_ai_insights === 'boolean') {
+      result.show_ai_insights = row.show_ai_insights;
+    }
+    if (Array.isArray(row.ai_provider_order)) {
+      const rawOrder = row.ai_provider_order.filter(
+        (item): item is string => typeof item === 'string',
+      );
+      result.ai_provider_order = normalizeProviderOrder(rawOrder);
+    }
+    if (typeof row.selected_ai_model_id === 'string') {
+      result.selected_ai_model_id = row.selected_ai_model_id.trim() || 'auto';
+    }
+    if (row.theme_mode === 'light' || row.theme_mode === 'dark') {
+      result.theme_mode = row.theme_mode;
+    }
+    return result;
   }
 
   toUpdatePersistence(
@@ -59,6 +76,20 @@ export class UserMapper {
     }
     if ('last_name' in dto && dto.last_name !== undefined) {
       persistence.last_name = dto.last_name;
+    }
+    if (dto.show_ai_insights !== undefined) {
+      persistence.show_ai_insights = Boolean(dto.show_ai_insights);
+    }
+    if (dto.ai_provider_order !== undefined) {
+      persistence.ai_provider_order = normalizeProviderOrder(
+        dto.ai_provider_order,
+      );
+    }
+    if (dto.selected_ai_model_id !== undefined) {
+      persistence.selected_ai_model_id = dto.selected_ai_model_id.trim();
+    }
+    if (dto.theme_mode !== undefined) {
+      persistence.theme_mode = dto.theme_mode;
     }
 
     return persistence;

@@ -87,6 +87,20 @@ export class AiChatService {
       }
     }
 
+    const rawProfileOrder =
+      fetchedState.household?.data?.profile?.ai_provider_order;
+    const savedProfileOrder: string[] | undefined = Array.isArray(
+      rawProfileOrder,
+    )
+      ? rawProfileOrder.filter(
+          (item): item is string => typeof item === 'string',
+        )
+      : undefined;
+    const effectiveProviderOrder: readonly string[] | undefined =
+      providerOrder && providerOrder.length > 0
+        ? providerOrder
+        : savedProfileOrder;
+
     const MAX_TURNS = 5;
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
       const systemContext = this.aiChatMapper.toSystemContext(
@@ -101,7 +115,7 @@ export class AiChatService {
         message,
         provider,
         model,
-        providerOrder,
+        effectiveProviderOrder,
       );
       const { responseText } = completion;
       lastProviderUsed = completion.providerUsed;

@@ -3500,3 +3500,20 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next roadmap task is **Phase 9B, Milestone 9B.4** (final milestone of Phase 9B!): Unified Modular Frontend Copilot (`<500` Lines), Universal Editable Draft Card, Choice/Next-Step Pills, Configurable AI Priority Order in Settings, Live Model Picker Buttons & Automatic Dashboard Refresh!
+
+
+
+---
+
+## 2026-12-07 — Phase 9B, Milestone 9B.4 Frontend Integration Record (Unified Modular AI Copilot, Universal Draft Card, Settings Priority Order & Auto-Refresh)
+
+### What Was Changed
+
+- Frontend-only milestone completing **100% of Phase 9B** by wiring `finance-app/src/ai/` directly into the backend routes shipped in Milestones 9B.1–9B.3 (`GET /ai/models`, `POST /ai/chat` with `providerOrder`, `POST /ai/confirm-action` with universal `AiActionDraft` & `AiConfirmedActionReceipt`).
+- Re-verified backend unit suite (`41/41` suites, `288/288` tests passed) and ticked off **Milestone 9B.4** `[x]` in `DOCS/PRD.md`.
+
+### How to Test This in the Frontend
+
+1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. Open **Settings** → **AI Provider Priority** to verify one-tap presets (`OpenAI First`, `Local First`, `Gemini First`) and custom Up/Down ordering with live backend status badges from `GET /ai/models`.
+3. Open **AI Assistant** (and the **Dashboard AI modal**) to test model picker chips, guided clarifying choice pills, `UniversalActionDraftCard` (normal + red destructive delete confirmations), green `ActionReceiptCard`, clickable `nextSteps` pills, and automatic Dashboard refresh on confirm.

@@ -13,12 +13,18 @@ import {
   buildDashboardInsightsPrompt,
   buildSystemPrompt,
 } from 'src/ai/core/prompts';
-import { AiChatMapper } from 'src/ai/mappers/ai-chat.mapper';
+import { AiChatMapper, AiFetchedState } from 'src/ai/mappers/ai-chat.mapper';
 import { AiChatRequestDto } from 'src/ai/models/ai-chat.dto';
 import { GeminiProviderService } from 'src/ai/providers/gemini-provider.service';
 import { OllamaProviderService } from 'src/ai/providers/ollama-provider.service';
 import { OpenAiProviderService } from 'src/ai/providers/openai-provider.service';
+import { AiChatRepository } from 'src/ai/repositories/ai-chat.repository';
+import { AiActionRouter } from 'src/ai/services/action-router.service';
+import { AiChatService } from 'src/ai/services/ai-chat.service';
+import { AiToolExecutorService } from 'src/ai/services/ai-tool-executor.service';
 import { AiService } from 'src/ai/services/ai.service';
+import { AiToolRegistry } from 'src/ai/services/tool-registry.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
 
 describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollama & Active Model Matrix', () => {
   const originalEnv = { ...process.env };
@@ -366,5 +372,62 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(insightsPrompt).toContain('£');
     expect(insightsPrompt).not.toContain('use "$"');
     expect(emojiRe.test(insightsPrompt)).toBe(false);
+  });
+
+  it('uses Supabase profiles.ai_provider_order as fallback in AiChatService when request omits providerOrder', async () => {
+    const mockAiService = {
+      getAiChatCompletion: jest.fn().mockResolvedValue({
+        responseText: '{"reply":"All set!"}',
+        providerUsed: 'ollama',
+        modelUsed: 'gemma4:e4b',
+      }),
+    } as unknown as AiService;
+
+    const mockToolExecutor = {
+      preloadCoreContext: jest
+        .fn()
+        .mockImplementation((state: AiFetchedState) => {
+          state.household = {
+            loaded: true,
+            data: {
+              status: null,
+              profile: {
+                id: 'user-1',
+                ai_provider_order: ['ollama', 'gemini', 'openai'],
+              },
+              jointTopUp: null,
+            },
+          };
+          return Promise.resolve([]);
+        }),
+    } as unknown as AiToolExecutorService;
+
+    const chatService = new AiChatService(
+      mockAiService,
+      {} as AiChatRepository,
+      {} as AccountsRepository,
+      {} as AiToolRegistry,
+      new AiActionRouter(),
+      new AiChatMapper(),
+      mockToolExecutor,
+    );
+
+    await chatService.processChat(
+      'Check my balance',
+      [],
+      'auto',
+      'default',
+      undefined,
+      { id: 'user-1', email: 'ed@example.com' },
+    );
+
+    expect(mockAiService.getAiChatCompletion).toHaveBeenCalledWith(
+      expect.any(String),
+      [],
+      'Check my balance',
+      'auto',
+      'default',
+      ['ollama', 'gemini', 'openai'],
+    );
   });
 });

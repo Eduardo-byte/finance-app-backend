@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  normalizeProviderOrder,
+  VALID_AI_FALLBACK_PROVIDERS,
+} from 'src/ai/core/models';
 import { UserMapper } from 'src/mappers/user/user.mapper';
 import {
+  THEME_MODES,
   UpdateUserProfileDto,
   UserProfileResponseDto,
 } from 'src/models/user.dto';
@@ -12,6 +17,9 @@ import {
   VALID_PAYDAY_WEEKEND_ADJUSTMENTS,
   VALID_REPORTING_CYCLE_MODES,
 } from 'src/utils/common/payday-cycle.util';
+
+const VALID_PROVIDER_SET = new Set<string>(VALID_AI_FALLBACK_PROVIDERS);
+const VALID_THEME_MODE_SET = new Set<string>(THEME_MODES);
 
 @Injectable()
 export class UserService {
@@ -80,6 +88,68 @@ export class UserService {
     }
     if (body.last_name !== undefined) {
       updates.last_name = body.last_name;
+    }
+
+    if (body.show_ai_insights !== undefined) {
+      if (typeof body.show_ai_insights !== 'boolean') {
+        throw new BadRequestException('show_ai_insights must be a boolean.');
+      }
+      updates.show_ai_insights = body.show_ai_insights;
+    }
+
+    if (body.ai_provider_order !== undefined) {
+      if (
+        !Array.isArray(body.ai_provider_order) ||
+        body.ai_provider_order.length === 0
+      ) {
+        throw new BadRequestException(
+          'Invalid ai_provider_order. Expected a non-empty array of openai, gemini, and ollama.',
+        );
+      }
+
+      const cleanedProviders: string[] = [];
+      for (const rawProvider of body.ai_provider_order) {
+        if (typeof rawProvider !== 'string') {
+          throw new BadRequestException(
+            'Invalid ai_provider_order. Expected any order of openai, gemini, and ollama.',
+          );
+        }
+        const normalized = rawProvider.trim().toLowerCase();
+        if (!VALID_PROVIDER_SET.has(normalized)) {
+          throw new BadRequestException(
+            `Invalid AI provider "${rawProvider}". Expected openai, gemini, or ollama.`,
+          );
+        }
+        cleanedProviders.push(normalized);
+      }
+      updates.ai_provider_order = normalizeProviderOrder(cleanedProviders);
+    }
+
+    if (body.selected_ai_model_id !== undefined) {
+      if (typeof body.selected_ai_model_id !== 'string') {
+        throw new BadRequestException(
+          'selected_ai_model_id must be a non-empty string.',
+        );
+      }
+      const trimmedModelId = body.selected_ai_model_id.trim();
+      if (!trimmedModelId || trimmedModelId.length > 120) {
+        throw new BadRequestException(
+          'selected_ai_model_id must be between 1 and 120 characters.',
+        );
+      }
+      updates.selected_ai_model_id = trimmedModelId;
+    }
+
+    if (body.theme_mode !== undefined) {
+      if (
+        typeof body.theme_mode !== 'string' ||
+        !VALID_THEME_MODE_SET.has(body.theme_mode)
+      ) {
+        throw new BadRequestException(
+          'Invalid theme_mode. Expected light or dark.',
+        );
+      }
+      updates.theme_mode = body.theme_mode;
     }
 
     const mappedUpdates = this.userMapper.toUpdatePersistence(updates);

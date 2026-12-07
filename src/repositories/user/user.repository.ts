@@ -16,6 +16,10 @@ export interface UserProfile {
   minimum_safe_buffer: number | null;
   payday_weekend_adjustment?: string | null;
   reporting_cycle_mode?: string | null;
+  show_ai_insights?: boolean | null;
+  ai_provider_order?: string[] | null;
+  selected_ai_model_id?: string | null;
+  theme_mode?: string | null;
 }
 
 export interface UpdateUserProfilePayload {
@@ -25,6 +29,10 @@ export interface UpdateUserProfilePayload {
   reporting_cycle_mode?: string;
   first_name?: string | null;
   last_name?: string | null;
+  show_ai_insights?: boolean;
+  ai_provider_order?: string[];
+  selected_ai_model_id?: string;
+  theme_mode?: 'light' | 'dark';
 }
 
 @Injectable()

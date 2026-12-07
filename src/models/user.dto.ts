@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNumber,
@@ -16,6 +18,10 @@ export const PAYDAY_WEEKEND_ADJUSTMENTS = [
 ] as const;
 
 export const REPORTING_CYCLE_MODES = ['payday', 'calendar'] as const;
+
+export const THEME_MODES = ['light', 'dark'] as const;
+
+export type ThemeMode = (typeof THEME_MODES)[number];
 
 export class UserDto {
   id?: bigint;
@@ -61,6 +67,28 @@ export class UpdateUserProfileDto {
   @IsOptional()
   @IsString()
   last_name?: string | null;
+
+  @IsOptional()
+  @IsBoolean({ message: 'show_ai_insights must be a boolean.' })
+  show_ai_insights?: boolean;
+
+  @IsOptional()
+  @IsArray({ message: 'ai_provider_order must be an array of providers.' })
+  @IsString({
+    each: true,
+    message: 'ai_provider_order entries must be strings.',
+  })
+  ai_provider_order?: string[];
+
+  @IsOptional()
+  @IsString({ message: 'selected_ai_model_id must be a non-empty string.' })
+  selected_ai_model_id?: string;
+
+  @IsOptional()
+  @IsIn(THEME_MODES, {
+    message: 'Invalid theme_mode. Expected light or dark.',
+  })
+  theme_mode?: ThemeMode;
 }
 
 export interface UserProfileResponseDto {
@@ -72,6 +100,10 @@ export interface UserProfileResponseDto {
   minimum_safe_buffer?: number | null;
   payday_weekend_adjustment?: string | null;
   reporting_cycle_mode?: string | null;
+  show_ai_insights?: boolean;
+  ai_provider_order?: string[];
+  selected_ai_model_id?: string;
+  theme_mode?: ThemeMode;
   created_at?: string;
   [key: string]: unknown;
 }
