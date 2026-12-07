@@ -116,6 +116,99 @@ function asObjArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
 }
 
+const LEADING_PILL_PREFIX_RE =
+  /^(?:please\s+)?(?:use|choose|select|pick|pay\s+from|log\s+from|spend\s+from|from|with|set\s+to|make\s+it|switch\s+to)\s+/i;
+
+function normalizePillText(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}£.\s-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripLeadingPillPrefix(normalized: string): string {
+  let current = normalized;
+  let previous = '';
+  while (current !== previous) {
+    previous = current;
+    current = current.replace(LEADING_PILL_PREFIX_RE, '').trim();
+  }
+  return current;
+}
+
+function isChoiceOption(item: unknown): item is AiChoiceOption {
+  if (!item || typeof item !== 'object') return false;
+  const candidate = item as Record<string, unknown>;
+  return (
+    typeof candidate.text === 'string' &&
+    candidate.text.trim().length > 0 &&
+    typeof candidate.value === 'string' &&
+    candidate.value.trim().length > 0
+  );
+}
+
+export function dedupeChoiceAndNextStepPills(
+  rawChoices: unknown,
+  rawNextSteps: AiChoiceOption[] | null | undefined,
+  hasPendingDraft: boolean,
+): {
+  choices: AiChoiceOption[] | null;
+  nextSteps: AiChoiceOption[] | null;
+} {
+  const seenKeys = new Set<string>();
+
+  const registerAndCheck = (option: AiChoiceOption): boolean => {
+    const normText = normalizePillText(option.text);
+    const normVal = normalizePillText(option.value);
+    const strippedText = stripLeadingPillPrefix(normText);
+    const strippedVal = stripLeadingPillPrefix(normVal);
+
+    const keys = [normText, normVal, strippedText, strippedVal].filter(Boolean);
+    if (keys.some((k) => seenKeys.has(k))) {
+      return false;
+    }
+    for (const k of keys) {
+      seenKeys.add(k);
+    }
+    return true;
+  };
+
+  const cleanedChoices: AiChoiceOption[] = [];
+  if (Array.isArray(rawChoices)) {
+    for (const item of rawChoices) {
+      if (!isChoiceOption(item)) continue;
+      const cleanOption: AiChoiceOption = {
+        text: item.text.trim(),
+        value: item.value.trim(),
+      };
+      if (registerAndCheck(cleanOption)) {
+        cleanedChoices.push(cleanOption);
+      }
+    }
+  }
+
+  const cleanedNextSteps: AiChoiceOption[] = [];
+  if (!hasPendingDraft && Array.isArray(rawNextSteps)) {
+    for (const item of rawNextSteps) {
+      if (!isChoiceOption(item)) continue;
+      const cleanOption: AiChoiceOption = {
+        text: item.text.trim(),
+        value: item.value.trim(),
+      };
+      if (registerAndCheck(cleanOption)) {
+        cleanedNextSteps.push(cleanOption);
+      }
+    }
+  }
+
+  return {
+    choices: cleanedChoices.length > 0 ? cleanedChoices : null,
+    nextSteps: cleanedNextSteps.length > 0 ? cleanedNextSteps : null,
+  };
+}
+
 @Injectable()
 export class AiChatMapper {
   toSystemContext(
@@ -653,14 +746,18 @@ export class AiChatMapper {
     providerUsed?: string;
     modelUsed?: string;
   }): Record<string, unknown> {
+    const { choices, nextSteps } = dedupeChoiceAndNextStepPills(
+      params.choices,
+      params.nextSteps,
+      Boolean(params.draft),
+    );
+
     return {
       reply: params.reply,
       actionExecuted: params.actionExecuted,
       actionsExecuted: params.actionsExecuted,
-      choices: params.choices,
-      ...(params.nextSteps && params.nextSteps.length > 0
-        ? { nextSteps: params.nextSteps }
-        : { nextSteps: null }),
+      choices,
+      nextSteps,
       ...(params.draft ? { draft: params.draft } : {}),
       ...(params.providerUsed ? { providerUsed: params.providerUsed } : {}),
       ...(params.modelUsed ? { modelUsed: params.modelUsed } : {}),

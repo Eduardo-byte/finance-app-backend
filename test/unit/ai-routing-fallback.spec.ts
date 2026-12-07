@@ -13,7 +13,11 @@ import {
   buildDashboardInsightsPrompt,
   buildSystemPrompt,
 } from 'src/ai/core/prompts';
-import { AiChatMapper, AiFetchedState } from 'src/ai/mappers/ai-chat.mapper';
+import {
+  AiChatMapper,
+  AiFetchedState,
+  dedupeChoiceAndNextStepPills,
+} from 'src/ai/mappers/ai-chat.mapper';
 import { AiChatRequestDto } from 'src/ai/models/ai-chat.dto';
 import { GeminiProviderService } from 'src/ai/providers/gemini-provider.service';
 import { OllamaProviderService } from 'src/ai/providers/ollama-provider.service';
@@ -429,5 +433,56 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
       'default',
       ['ollama', 'gemini', 'openai'],
     );
+  });
+
+  it('deduplicates paraphrased nextSteps against green choices while keeping distinct complementary pills', () => {
+    // Case 1: duplicate "Use HSBC Main" vs "HSBC Main" -> strips redundant grey pills
+    const dupes = dedupeChoiceAndNextStepPills(
+      [
+        { text: 'HSBC Main', value: 'Use HSBC Main' },
+        { text: 'Lloyds Joint Current', value: 'Use Lloyds Joint Current' },
+      ],
+      [
+        { text: 'Use HSBC Main', value: 'Log this coffee from HSBC Main' },
+        {
+          text: 'Use Lloyds Joint Current',
+          value: 'Log this coffee from Lloyds Joint Current',
+        },
+      ],
+      false,
+    );
+    expect(dupes.choices).toHaveLength(2);
+    expect(dupes.nextSteps).toBeNull();
+
+    // Case 2: distinct green quick answers + grey alternatives -> preserves both tiers
+    const complementary = dedupeChoiceAndNextStepPills(
+      [
+        { text: '£2.50', value: '£2.50' },
+        { text: '£3.00', value: '£3.00' },
+        { text: '£4.00', value: '£4.00' },
+      ],
+      [
+        { text: 'Use a different amount', value: 'Use a different amount' },
+        {
+          text: 'Make it a dining out expense',
+          value: 'Make it a dining out expense',
+        },
+        {
+          text: 'Show recent transactions',
+          value: 'Show recent transactions',
+        },
+      ],
+      false,
+    );
+    expect(complementary.choices).toHaveLength(3);
+    expect(complementary.nextSteps).toHaveLength(3);
+
+    // Case 3: pending confirmation draft suppresses competing grey nextSteps
+    const withDraft = dedupeChoiceAndNextStepPills(
+      null,
+      [{ text: 'Show dashboard', value: 'Show dashboard' }],
+      true,
+    );
+    expect(withDraft.nextSteps).toBeNull();
   });
 });

@@ -3517,3 +3517,63 @@ npx tsc --noEmit && npm test && npm run lint
 1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
 2. Open **Settings** → **AI Provider Priority** to verify one-tap presets (`OpenAI First`, `Local First`, `Gemini First`) and custom Up/Down ordering with live backend status badges from `GET /ai/models`.
 3. Open **AI Assistant** (and the **Dashboard AI modal**) to test model picker chips, guided clarifying choice pills, `UniversalActionDraftCard` (normal + red destructive delete confirmations), green `ActionReceiptCard`, clickable `nextSteps` pills, and automatic Dashboard refresh on confirm.
+
+
+---
+
+## 2026-12-07 — Migrate All User AI & UI Preferences to Supabase (`public.profiles`) & Eliminate Local Storage for App Settings
+
+### What Was Changed
+
+- **Database Migration (`supabase/migrations/20261207163000_user_ai_and_ui_preferences.sql`):**
+  - Added `show_ai_insights` (`BOOLEAN NOT NULL DEFAULT false`), `ai_provider_order` (`TEXT[] NOT NULL DEFAULT ARRAY['openai','gemini','ollama']`), `selected_ai_model_id` (`TEXT NOT NULL DEFAULT 'auto'`), and `theme_mode` (`TEXT NOT NULL DEFAULT 'light'`) to `public.profiles`, protected by strict `CHECK` constraints and existing owner-only `UPDATE` RLS (`auth.uid() = id`).
+- **Backend User Domain & AI Routing Fallback:**
+  - Extended `src/models/user.dto.ts` (`UpdateUserProfileDto`, `UserProfileResponseDto`), `src/repositories/user/user.repository.ts`, `src/mappers/user/user.mapper.ts`, and `src/services/user/user.service.ts` to validate, normalize, and persist all 4 preference fields on `GET/PUT /user/profile`.
+  - Updated `src/ai/services/ai-chat.service.ts` so `POST /ai/chat` automatically falls back to `profiles.ai_provider_order` loaded from Supabase whenever a client omits `providerOrder`.
+  - Expanded `test/unit/user.controller.spec.ts` and `test/unit/ai-routing-fallback.spec.ts`.
+
+### Verification Result
+
+- Backend Jest: **41/41 suites passed (290/290 tests)**.
+- Backend ESLint: **0 errors / 0 warnings**; `nest build`: **0 errors**.
+- **Live Supabase Cloud (`your-supabase-project-ref`) HTTP & RLS Verification (6/6 passed on `PORT=3971`):**
+  1. `GET /user/profile` returned all 4 new Supabase columns (`show_ai_insights`, `ai_provider_order`, `selected_ai_model_id`, `theme_mode`).
+  2. `PUT /user/profile` persisted updated values directly to `public.profiles`.
+  3. Fresh `GET /user/profile` confirmed durable database persistence across requests.
+  4. Invalid `ai_provider_order` rejected with HTTP `400`.
+  5. Invalid `theme_mode` rejected with HTTP `400`.
+  6. Restored original user profile row cleanly.
+
+### How to Test This in the Frontend
+
+1. Restart/run the NestJS backend (`npm run start:dev` in `finance-app-backend`) and reload **Cadence** in Expo Go (`Pixel_10_Pro` or phone).
+2. Open **Settings**:
+   - Toggle **Smart AI Insights** on/off.
+   - Change **AI Provider Priority** (tap **Local First (Mac On)** or reorder with **Up / Down**).
+   - Toggle **Dark Mode** from the Dashboard header moon/sun icon.
+   - Open **AI Assistant** and select a specific model chip (e.g., **GPT-5.4 Mini**).
+3. Open **Supabase Table Editor → `public.profiles`** (your row) and confirm `show_ai_insights`, `ai_provider_order`, `selected_ai_model_id`, and `theme_mode` immediately reflect your exact selections.
+4. Close and reopen the app (or log in on a second device) and confirm every setting restores directly from Supabase — with zero local storage used for app preferences.
+
+
+---
+
+## 2026-12-07 — Harmonize Green (`choices`) & Grey (`nextSteps`) AI Chat Pills & Natural Plain-English Copy
+
+### What Was Changed
+
+- Updated `src/ai/core/prompts.ts` (Rules 2, 5, and 6) so `choices` (direct quick answers) and `nextSteps` (distinct alternatives/follow-ups) complement each other without paraphrasing or repeating options, `nextSteps` stays `null` when returning a confirmation draft card, and replies avoid echoing internal section headers like `"Confirmed facts:"` or `"Projections: none"`.
+- Added pure helper `dedupeChoiceAndNextStepPills()` in `src/ai/mappers/ai-chat.mapper.ts` and wired it into `AiChatMapper.toChatResponse()` to strip prefix-paraphrased duplicates (e.g. `"Use HSBC Main"` when `"HSBC Main"` is already in `choices`) while preserving genuinely distinct alternatives (e.g. `"Use a different amount"`, `"Make it a dining out expense"`, `"Show recent transactions"`), and suppressing `nextSteps` when a confirmation draft is attached.
+- Added unit tests in `test/unit/ai-routing-fallback.spec.ts`.
+
+### Verification Result
+
+- Backend Jest: **41/41 suites passed (291/291 tests)**; ESLint: **0 errors / 0 warnings**; `nest build`: **0 errors**.
+
+### How to Test This in the Frontend
+
+1. Restart the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. Open **AI Assistant** and send `"Log me a coffee"` — verify the account options appear **once** as green direct-answer pills (`HSBC Main`, `Lloyds Joint Current`) with **no duplicate grey** `"Use HSBC Main"` / `"Use Lloyds Joint Current"` buttons below them.
+3. Tap an account — when asked for the amount, confirm **both** tiers appear cleanly together: green quick amounts (`£2.50`, `£3.00`, `£4.00`) plus distinct grey alternatives (`Use a different amount`, `Make it a dining out expense`, etc.).
+4. Tap an amount — confirm the `TransactionDraftCard` shows cleanly with `Cancel / Edit / Confirm` and no competing grey pills below it until confirmed.
+5. Ask `"Show my alerts"` — confirm the reply reads naturally in plain UK English without echoing `"Confirmed facts: ... Projections: none"`.

@@ -82,6 +82,7 @@ This folder contains the "DNA" of your database. Each `.sql` file is a versioned
 *   **`20261130164739_couples_rls_and_household_signup_fixes.sql`**: Enforces the strict `scope = 'private'` RLS shield on `transactions` & `transaction_allocations`, enables partner split allocation writes via non-recursive `SECURITY DEFINER` helpers, fixes `account_types` partner `SELECT`, and auto-provisions personal households in `handle_new_user()`.
 *   **`20261130171406_refund_trigger_and_atomic_allocations_rpc.sql`**: Credits account balances on `type = 'refund'`, enforces deferred allocation sum conservation on expenses and refunds, and adds the RLS-respecting `replace_transaction_allocations` RPC for atomic split updates.
 *   **`20261207134500_financial_alerts_and_preferences.sql`**: Adds `public.alert_preferences` and `public.financial_alerts` (`UNIQUE (user_id, dedupe_key)`) with strict owner-only RLS policies powering `AlertsModule` (`GET/PUT /alerts/preferences`, `GET /alerts`, `POST /alerts/:id/dismiss`).
+*   **`20261207163000_user_ai_and_ui_preferences.sql`**: Adds `show_ai_insights`, `ai_provider_order` (`TEXT[]`), `selected_ai_model_id`, and `theme_mode` with strict `CHECK` constraints to `public.profiles` (governed by owner-only `UPDATE` RLS), making Supabase the single source of truth for all user AI and UI preferences (zero local storage for app settings).
 
 ---
 
@@ -100,4 +101,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-12-07 (Phase 9B, Milestone 9B.3: 100% Service-Backed 1:1 Dashboard AI Write/Action Parity, Universal Draft Confirmation, Zero Raw SQL in `src/ai/`, Guided Choices & Next-Step Buttons)*
+*Last Updated: 2026-12-07 (Supabase-Backed User AI & UI Preferences in `public.profiles`, Server-Side AI Priority Fallback & Zero Local Storage for App Settings)*
