@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { buildUniversalActionDraft } from '../core/draft-builder';
 import { SystemContext } from '../core/prompts';
+import { AgentAction, AiActionDraft, AiChoiceOption } from '../core/types';
 import {
   AiModelOptionDto,
   AiModelsDiscoveryResponseDto,
@@ -633,11 +635,21 @@ export class AiChatMapper {
     return context;
   }
 
+  toActionDraft(
+    action: AgentAction,
+    fetchedState: AiFetchedState,
+    now: Date = new Date(),
+  ): AiActionDraft {
+    return buildUniversalActionDraft(action, fetchedState, now);
+  }
+
   toChatResponse(params: {
     reply: string;
     actionExecuted: unknown;
     actionsExecuted: unknown[];
     choices: unknown;
+    nextSteps?: AiChoiceOption[] | null;
+    draft?: AiActionDraft | null;
     providerUsed?: string;
     modelUsed?: string;
   }): Record<string, unknown> {
@@ -646,6 +658,10 @@ export class AiChatMapper {
       actionExecuted: params.actionExecuted,
       actionsExecuted: params.actionsExecuted,
       choices: params.choices,
+      ...(params.nextSteps && params.nextSteps.length > 0
+        ? { nextSteps: params.nextSteps }
+        : { nextSteps: null }),
+      ...(params.draft ? { draft: params.draft } : {}),
       ...(params.providerUsed ? { providerUsed: params.providerUsed } : {}),
       ...(params.modelUsed ? { modelUsed: params.modelUsed } : {}),
     };

@@ -1,14 +1,13 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { AiService } from 'src/ai/services/ai.service';
 import { AiChatRepository } from 'src/ai/repositories/ai-chat.repository';
 import {
-  Account,
-  AgentData,
   AgentAction,
-  Category,
-  getStringParam,
-  getFloatParam,
+  AgentData,
+  AiActionDraft,
+  AiConfirmedActionReceipt,
 } from '../core/types';
+import { stripGhostConfirmText } from '../core/draft-builder';
 import { buildSystemPrompt } from '../core/prompts';
 import {
   AiChatMapper,
@@ -26,11 +25,6 @@ import {
 import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
 
 type FetchedState = AiFetchedState;
-
-function getRecordString(record: Record<string, unknown>, key: string): string {
-  const value = record[key];
-  return typeof value === 'string' ? value : '';
-}
 
 @Injectable()
 export class AiChatService {
@@ -77,8 +71,6 @@ export class AiChatService {
     let reply = '';
     let lastProviderUsed: string | undefined;
     let lastModelUsed: string | undefined;
-    const lastActionResult: Record<string, unknown> | null = null;
-    const actionsExecutedResults: Record<string, unknown>[] = [];
     let currentHistory = [...history];
     let lastAgentData: AgentData | null = null;
 
@@ -120,10 +112,6 @@ export class AiChatService {
         responseText,
       ) as unknown as AgentData;
       lastAgentData = agentData;
-      console.log(
-        `[Turn ${turn}] Parsed AgentData:`,
-        JSON.stringify(agentData, null, 2),
-      );
 
       let actions: AgentAction[] = [];
       const unknownData = agentData as unknown;
@@ -152,7 +140,7 @@ export class AiChatService {
 
       let hasFetchActions = false;
 
-      // Ensure accounts & categories are loaded via real Services before mapping any mutation
+      // Ensure accounts & categories are loaded via real Services before building any mutation draft
       const hasMutation = actions.some(
         (act) => this.aiActionRouter.routeAction(act) === 'mutation',
       );
@@ -194,41 +182,26 @@ export class AiChatService {
             }
           }
         } else if (routeType === 'mutation') {
-          // Mutation action - INSTEAD of executing directly, convert into a DRAFT returned to client
+          // Rule F17: 100% of mutation tools MUST be intercepted into a confirmation draft.
+          // Zero silent DB mutations or deletes are ever executed in processChat().
           const draft = this.mapActionToDraft(action, fetchedState);
-          if (draft) {
-            returnedDraftResult = {
-              reply:
-                typeof agentData.reply === 'string' &&
-                agentData.reply.length > 0
-                  ? agentData.reply
-                  : responseText,
-              actionExecuted: null,
-              actionsExecuted: [],
-              draft,
-              choices: agentData.choices || null,
-              ...(lastProviderUsed ? { providerUsed: lastProviderUsed } : {}),
-              ...(lastModelUsed ? { modelUsed: lastModelUsed } : {}),
-            };
-            break;
-          } else {
-            // Temporary legacy path — replaced by 100% universal service-backed drafts in Milestone 9B.3
-            const user = await this.aiChatRepository.getUser();
-            const accounts = (fetchedState.accounts.data ||
-              []) as unknown as Account[];
-            const categories = (fetchedState.categories.data ||
-              []) as unknown as Category[];
+          const draftReply =
+            typeof agentData.reply === 'string' &&
+            agentData.reply.trim().length > 0
+              ? agentData.reply.trim()
+              : `${draft.summary} Review the details below and tap Confirm to proceed.`;
 
-            const result = await this.aiChatRepository.executeAction(
-              action,
-              user,
-              categories,
-              accounts,
-            );
-            if (result) {
-              actionsExecutedResults.push(result);
-            }
-          }
+          returnedDraftResult = this.aiChatMapper.toChatResponse({
+            reply: draftReply,
+            actionExecuted: null,
+            actionsExecuted: [],
+            choices: agentData.choices || null,
+            nextSteps: agentData.nextSteps || null,
+            draft,
+            providerUsed: lastProviderUsed,
+            modelUsed: lastModelUsed,
+          });
+          break;
         }
       }
 
@@ -243,7 +216,7 @@ export class AiChatService {
           {
             role: 'system',
             content:
-              'Requested service-backed read/simulation tools executed successfully. The updated confirmed facts and projections are now loaded into your system context with exact UUIDs. Proceed to answer the user clearly in GBP (£).',
+              'Requested service-backed read/simulation tools executed successfully. The updated confirmed facts and deterministic projections are now loaded into your system context with exact UUIDs. Answer clearly in GBP (£), separate facts from projections, do NOT say "tap Confirm below" unless you emit a write mutation action, and include helpful nextSteps.',
           },
         ];
         reply = agentData.reply;
@@ -253,11 +226,15 @@ export class AiChatService {
       }
     }
 
+    // Hard anti-ghost-confirm guard: never tell the user to tap Confirm when no draft card is attached
+    const safeReply = stripGhostConfirmText(reply, false);
+
     return this.aiChatMapper.toChatResponse({
-      reply,
-      actionExecuted: lastActionResult,
-      actionsExecuted: actionsExecutedResults,
+      reply: safeReply,
+      actionExecuted: null,
+      actionsExecuted: [],
       choices: lastAgentData?.choices || null,
+      nextSteps: lastAgentData?.nextSteps || null,
       providerUsed: lastProviderUsed,
       modelUsed: lastModelUsed,
     });
@@ -265,192 +242,22 @@ export class AiChatService {
 
   async confirmAction(
     draft: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    const user = await this.aiChatRepository.getUser();
-    if (draft && draft.type === 'create_account') {
-      return this.aiChatRepository.confirmAccountDraft(
-        draft as unknown as {
-          name: string;
-          account_type?: string;
-          balance?: number;
-        },
-        user,
+    caller?: AiCallerContext,
+  ): Promise<AiConfirmedActionReceipt> {
+    if (!this.aiToolExecutor) {
+      throw new BadRequestException(
+        'AI action executor is not initialized for confirmation.',
       );
     }
-    return this.aiChatRepository.confirmTransactionDraft(
-      draft as unknown as { amount: number; type: string },
-      user,
-    );
+    const activeUser = await this.resolveCaller(caller);
+    return this.aiToolExecutor.executeConfirmedAction(draft, activeUser);
   }
 
   private mapActionToDraft(
-    action: { type: string; parameters?: Record<string, unknown> },
+    action: AgentAction,
     fetchedState: FetchedState,
-  ): Record<string, unknown> | null {
-    const type = action.type;
-    const parameters = action.parameters || {};
-
-    if (type === 'create_transaction') {
-      const amountVal = getFloatParam(parameters, ['amount', 'value'], 0);
-      const txType = getStringParam(parameters, [
-        'type',
-        'transaction_type',
-      ]) as
-        | 'income'
-        | 'expense'
-        | 'transfer'
-        | 'saving'
-        | 'debt_payment'
-        | 'refund';
-      const categoryName = getStringParam(parameters, [
-        'category_name',
-        'category',
-        'categoryName',
-      ]).trim();
-      const description = getStringParam(
-        parameters,
-        ['note', 'description', 'memo'],
-        categoryName || 'Logged via AI Copilot',
-      );
-
-      // Resolve Category ID if possible
-      let categoryId: string | undefined;
-      if (
-        categoryName &&
-        fetchedState.categories.loaded &&
-        fetchedState.categories.data
-      ) {
-        const matched = fetchedState.categories.data.find(
-          (c) =>
-            getRecordString(c, 'name').toLowerCase() ===
-            categoryName.toLowerCase(),
-        );
-        if (matched) {
-          categoryId = getRecordString(matched, 'id') || undefined;
-        }
-      }
-
-      // Resolve Account ID
-      let accountId: string | undefined;
-      const accountNameParam = getStringParam(parameters, [
-        'account_name',
-        'account',
-      ]);
-
-      if (
-        accountNameParam &&
-        fetchedState.accounts.loaded &&
-        fetchedState.accounts.data
-      ) {
-        const matched = fetchedState.accounts.data.find((a) =>
-          getRecordString(a, 'name')
-            .toLowerCase()
-            .includes(accountNameParam.toLowerCase()),
-        );
-        if (matched) {
-          accountId = getRecordString(matched, 'id') || undefined;
-        }
-      }
-
-      if (
-        !accountId &&
-        fetchedState.accounts.loaded &&
-        fetchedState.accounts.data &&
-        fetchedState.accounts.data.length === 1
-      ) {
-        accountId =
-          getRecordString(fetchedState.accounts.data[0], 'id') || undefined;
-      }
-
-      const scopeParam = getStringParam(parameters, [
-        'scope',
-        'transaction_scope',
-      ]);
-      const scope =
-        scopeParam === 'private' ||
-        scopeParam === 'shared' ||
-        scopeParam === 'household'
-          ? scopeParam
-          : 'household';
-
-      // Resolve Saving Goal ID if type is saving
-      let savingGoalId: string | undefined;
-      const savingGoalNameParam = getStringParam(parameters, [
-        'saving_goal_name',
-        'saving_goal',
-        'goal',
-      ]);
-      if (
-        txType === 'saving' &&
-        savingGoalNameParam &&
-        fetchedState.savingGoals.loaded &&
-        fetchedState.savingGoals.data
-      ) {
-        const matched = fetchedState.savingGoals.data.find((s) =>
-          getRecordString(s, 'name')
-            .toLowerCase()
-            .includes(savingGoalNameParam.toLowerCase()),
-        );
-        if (matched) {
-          savingGoalId = getRecordString(matched, 'id') || undefined;
-        }
-      }
-
-      const payerId = getStringParam(parameters, ['payer_id', 'payerId']);
-      const allocatedUserId = getStringParam(parameters, [
-        'allocated_user_id',
-        'allocatedUserId',
-      ]);
-      const allocationMode = getStringParam(parameters, [
-        'allocation_mode',
-        'allocationMode',
-      ]);
-
-      return {
-        amount: amountVal,
-        description,
-        categoryName: categoryName || 'Uncategorized',
-        categoryId,
-        accountId,
-        savingGoalId,
-        type: txType,
-        scope,
-        confidence: 0.95,
-        needsConfirmation: true,
-        payerId,
-        allocatedUserId,
-        allocationMode,
-      };
-    }
-
-    if (type === 'create_account') {
-      const name = getStringParam(parameters, [
-        'name',
-        'account_name',
-        'accountName',
-      ]).trim();
-      const accType = getStringParam(
-        parameters,
-        ['type', 'account_type', 'accountType'],
-        'bank',
-      );
-      const balanceVal = getFloatParam(
-        parameters,
-        ['balance', 'initial_balance', 'value'],
-        0,
-      );
-
-      return {
-        type: 'create_account',
-        name,
-        account_type: accType,
-        balance: balanceVal,
-        confidence: 0.95,
-        needsConfirmation: true,
-      };
-    }
-
-    return null;
+  ): AiActionDraft {
+    return this.aiChatMapper.toActionDraft(action, fetchedState);
   }
 
   /**

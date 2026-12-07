@@ -5,6 +5,7 @@ import {
   IsIn,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   ValidateNested,
@@ -54,9 +55,43 @@ export class AiChatRequestDto {
 }
 
 export class ConfirmActionDraftDto {
+  // Universal draft envelope fields (Milestone 9B.3+)
+  @IsOptional()
+  @IsString()
+  actionType?: string;
+
+  @IsOptional()
+  @IsString()
+  domain?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  summary?: string;
+
+  @IsOptional()
+  @IsIn(['normal', 'destructive'])
+  riskLevel?: 'normal' | 'destructive';
+
+  @IsOptional()
+  @IsArray()
+  editableFields?: Record<string, unknown>[];
+
+  @IsOptional()
+  @IsObject()
+  payload?: Record<string, unknown>;
+
+  // Legacy flat fields (backwards-compatible with live TransactionDraftCard & AccountDraftCard)
   @IsOptional()
   @IsString()
   type?: string;
+
+  @IsOptional()
+  @IsString()
+  id?: string;
 
   // Account draft fields
   @IsOptional()
@@ -75,6 +110,14 @@ export class ConfirmActionDraftDto {
   @IsOptional()
   @IsBoolean()
   is_joint?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  included_in_safe_to_spend?: boolean;
+
+  @IsOptional()
+  @IsString()
+  account_purpose?: string;
 
   // Transaction draft fields
   @IsOptional()
@@ -96,6 +139,10 @@ export class ConfirmActionDraftDto {
 
   @IsOptional()
   @IsString()
+  savingGoalId?: string;
+
+  @IsOptional()
+  @IsString()
   description?: string;
 
   @IsOptional()
@@ -114,7 +161,27 @@ export class ConfirmActionDraftDto {
   @IsString()
   payerId?: string;
 
-  // Draft UI metadata (accepted safely from TransactionDraftCard / AccountDraftCard)
+  @IsOptional()
+  @IsString()
+  allocatedUserId?: string;
+
+  @IsOptional()
+  @IsString()
+  allocationMode?: string;
+
+  @IsOptional()
+  @IsString()
+  responsibility_type?: string;
+
+  @IsOptional()
+  @IsString()
+  transfer_to_account_id?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  // Draft UI metadata
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

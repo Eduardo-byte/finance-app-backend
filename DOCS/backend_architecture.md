@@ -31,10 +31,10 @@ All conversational AI, multi-provider orchestration, action routing, tool regist
 *   **`src/ai/controllers/ai-chat.controller.ts`**: Handles conversational AI, draft confirmation, and live model discovery routes (`GET /ai/models`, `POST /ai/chat`, `POST /ai/confirm-action`).
 *   **`src/ai/models/ai-chat.dto.ts`**: Runtime-validated `class-validator` DTOs (`AiChatRequestDto` with configurable `providerOrder`, `ChatMessageDto`, `ConfirmActionDraftDto`, plus `AiModelsDiscoveryResponseDto`).
 *   **`src/ai/mappers/ai-chat.mapper.ts`**: Pure `AiChatMapper` (`toSystemContext` with exact `[UUID: "..."]` on every entity and strict Facts vs Projections separation, `toChatResponse`, `toModelsDiscoveryResponse`).
-*   **`src/ai/services/`**: `ai.service.ts` (configurable provider priority order — `OpenAI → Gemini → Local Ollama` default, switchable per request or via `AI_PROVIDER_ORDER`), `ai-chat.service.ts` (ReAct loop & Draft Interception), **`ai-tool-executor.service.ts`** (100% service-backed dispatcher wired to all 19 real NestJS domain Services — zero raw Supabase reads), `action-router.service.ts`, `tool-registry.service.ts`.
+*   **`src/ai/services/`**: `ai.service.ts` (configurable provider priority order — `OpenAI → Gemini → Local Ollama` default, switchable per request or via `AI_PROVIDER_ORDER`), `ai-chat.service.ts` (ReAct loop, 100% Universal Draft Interception & anti-ghost-confirm guard), **`ai-tool-executor.service.ts`** (100% service-backed read + simulation + 51 write/action tools wired to all 19 real NestJS domain Services — zero raw Supabase queries), `action-router.service.ts`, `tool-registry.service.ts`.
 *   **`src/ai/providers/`**: `gemini-provider.service.ts` (`gemini-3.8-flash`), `openai-provider.service.ts` (`gpt-5.4-mini`), `ollama-provider.service.ts` (`1.5s` multi-host probe `OLLAMA_MAC_MINI_URL → OLLAMA_MBP_URL → OLLAMA_URL` with mutual `gemma4:e4b ⇄ gemma4:e2b` fallback).
-*   **`src/ai/repositories/ai-chat.repository.ts`**: Persists AI conversations and executes confirmed actions under RLS.
-*   **`src/ai/core/`**: `actions.ts`, `models.ts` (active Section 4.2 catalog, priority presets, `normalizeProviderOrder`, `resolveOllamaFallbackModels`), `prompts.ts` (GBP `£`, calm zero-emoji copy), `types.ts`.
+*   **`src/ai/repositories/ai-chat.repository.ts`**: Lightweight auth helper only (`getUser()`) — zero direct Supabase table queries.
+*   **`src/ai/core/`**: `actions.ts`, `draft-builder.ts` (universal `AiActionDraft` envelope, destructive risk tagging, contextual `nextSteps`, anti-ghost-confirm cleaner), `models.ts` (active Section 4.2 catalog, priority presets, `normalizeProviderOrder`, `resolveOllamaFallbackModels`), `prompts.ts` (GBP `£`, `view: "personal"` default, calm zero-emoji copy), `types.ts`.
 *   **`src/ai/module/`**: `ai.module.ts`, `ai-chat.module.ts`.
 
 #### 📁 `src/controllers/<domain>/` (The HTTP Gateway)
@@ -100,4 +100,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-12-07 (Phase 9B, Milestone 9B.2: Service-Backed Full-Parity Read Tools via `AiToolExecutorService` across all 19 NestJS Services & UUID-Complete `AiChatMapper`)*
+*Last Updated: 2026-12-07 (Phase 9B, Milestone 9B.3: 100% Service-Backed 1:1 Dashboard AI Write/Action Parity, Universal Draft Confirmation, Zero Raw SQL in `src/ai/`, Guided Choices & Next-Step Buttons)*

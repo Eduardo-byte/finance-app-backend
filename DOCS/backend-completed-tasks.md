@@ -3413,3 +3413,90 @@ npx tsc --noEmit && npm test && npm run lint
 
 1. Reload **Cadence** (`r` in Expo Metro), open **Money Hub** → **Accounts**, and tap **Add Account** or edit an existing account.
 2. Verify zero React duplicate-key console errors (`bank`, `cash`, etc.) appear and every account type pill renders once cleanly.
+
+
+
+---
+
+## 2026-12-07 — Phase 9B, Milestone 9B.3: Service-Backed Full-Parity Write/Action Tools, 100% Universal Draft Confirmation, Guided Choices & Live Screenshot Fixes
+
+### What Was Changed
+
+- **Zero Raw Supabase Queries Remaining in `src/ai/`:** Stripped all ~640 lines of raw `.from(...).insert()/update()/delete()` queries from `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/repositories/ai-chat.repository.ts`, leaving only the 22-line `getUser()` auth helper.
+- **51 Full-Parity Service-Backed Write/Action Tools (`AiToolRegistry` & `AiToolExecutorService`):**
+  - Expanded `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/tool-registry.service.ts` to register all 51 write/action tools across all 15 writable domains (`accounts`, `account_types`, `categories`, `expense_natures`, `transactions`, `recurring_bills`, `budgets`, `temporary_budgets`, `income_sources`, `calendar`, `debts`, `savings`, `settlements`, `scenarios`, `alerts`, `profile`) and tagged all 15 destructive actions (`delete_*` + `convert_scenario`) in `AI_DESTRUCTIVE_TOOLS`.
+  - Added `executeConfirmedAction()` in `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-tool-executor.service.ts` dispatching 100% of confirmed actions strictly through the real NestJS domain Services (`AccountsService`, `AccountTypesService`, `CategoriesService`, `ExpenseNaturesService`, `TransactionsService`, `BudgetsService`, `TemporaryBudgetsService`, `IncomeSourcesService`, `CalendarService`, `DebtsService`, `SavingsService`, `SettlementsService`, `ScenariosService`, `AlertsService`, `UserService`), supporting both universal `{ actionType, payload }` drafts and legacy flat `TransactionDraftCard` / `AccountDraftCard` drafts, routing `type: 'saving'` deposits to `SavingsService.contribute()` with `from_account_id`, and returning unified `AiConfirmedActionReceipt` (`{ success: true, actionType, domain, summary, data, nextSteps }`).
+- **100% Universal Human-in-the-Loop Draft Interception (`Rule F17`):**
+  - Created `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/draft-builder.ts` (`buildUniversalActionDraft`, `buildNextStepsForDomain`, `stripGhostConfirmText`) and wired `AiChatMapper.toActionDraft()` + `nextSteps` into `AiChatService.processChat()`. Every single mutation tool now produces a confirmation draft (`needsConfirmation: true`, `riskLevel: 'normal' | 'destructive'`, `editableFields[]`, `payload`) — zero silent DB writes or deletes!
+  - Expanded `ConfirmActionDraftDto` in `src/ai/models/ai-chat.dto.ts` and passed `req.user` directly from `AiChatController.confirmAction()` under RLS.
+- **Fixed All 3 Live Emulator Screenshot Bugs:**
+  1. **Personal View Default (`Rule F4`):** Updated `src/ai/core/prompts.ts` so all view-aware tools strictly default to `view: "personal"` unless the user explicitly asks for household/couple/combined figures — eliminating the `£2,649` (Personal) vs `£4,149` (Household) mismatch against the Dashboard.
+  2. **Friendly GBP (`£`) Simulation Adapter:** Added `normalizeScenarioParameters()` in `AiToolExecutorService` converting GBP fields (`total_cost`, `monthly_payment`, `deposit`, `apr_percent`, etc.) into integer-pence `*_minor` and `*_bps` keys (auto-deriving `financed_amount_minor` and 0% `monthly_payment_minor` when `total_cost` + `term_months` are provided) so `"Simulate buying a £1,200 sofa over 12 months at 0%"` computes exact projections on Turn 1.
+  3. **Hard Anti-Ghost-Confirm Guard:** Updated `prompts.ts` and wired `stripGhostConfirmText()` in `AiChatService` so the AI never tells the user *"Please review the details below and tap Confirm"* when `draft` is `null` (such as on read-only simulations).
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-write-actions.spec.ts`, updated `test/unit/ai-chat.service.spec.ts`, ticked off **Milestone 9B.3** `[x]` in `DOCS/PRD.md`, and updated `DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Delivers true 1:1 Dashboard parity for AI writes/deletes/actions strictly through real NestJS Services (sharing every DTO, Mapper, balance trigger, split conservation rule, and RLS guard), guarantees zero silent mutations or destructive deletes, and resolves every real bug caught during live emulator testing before Milestone 9B.4 upgrades the frontend Chat UI with the Universal Editable Draft Card and Next-Step buttons.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/draft-builder.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-write-actions.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/types.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/core/prompts.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/models/ai-chat.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/tool-registry.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/mappers/ai-chat.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-tool-executor.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/services/ai-chat.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/controllers/ai-chat.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/repositories/ai-chat.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/ai-chat.service.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/ai-write-actions.spec.ts` (4 comprehensive tests: static guard verifying 0 `.from(`/`insert`/`update`/`delete` calls in `AiChatRepository`, 100% universal draft interception across all 51 mutation tools + destructive tagging on every delete/convert, service-backed execution across all 15 writable NestJS Services including legacy flat drafts & `SavingsService.contribute`, all 3 live screenshot fixes, and real `ValidationPipe` DTO validation).
+- Updated `test/unit/ai-chat.service.spec.ts` to assert universal envelope keys alongside preserved legacy flat keys.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 5 live Supabase Cloud POST /ai/confirm-action & RLS smoke checks on PORT=3972
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **41/41 suites, 288/288 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Cloud `POST /ai/confirm-action` & RLS Smoke Checks (`PORT=3972`): **5/5 PASS + clean teardown** (`create_budget` resolved category via `CategoriesService` and created via `BudgetsService.create` returning `{ success: true, actionType, domain, summary, data, nextSteps }`; `update_budget` updated to `£375`; cross-partner RLS blocked Monica from deleting Eduardo's budget; invalid `actionType` rejected with `400`; Eduardo `delete_budget` removed record cleanly leaving 0 smoke rows).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **10/10 suites (33/33 tests passed)**, `expo lint` **0 errors** (3 pre-existing warnings).
+
+### Frontend Impact
+
+- 100% backwards-compatible with existing `TransactionDraftCard` and `AccountDraftCard` in the live mobile app while returning the new universal `AiActionDraft` (`actionType`, `riskLevel`, `editableFields`, `payload`), `nextSteps[]`, and unified `AiConfirmedActionReceipt` ready for **Milestone 9B.4** (`UniversalActionDraftCard`, unified `<AiChatThread />` for both `AiChatScreen` & `AppAiChatModal`, Settings AI Provider Priority Order, live `GET /ai/models` picker chips, and automatic Dashboard refresh!).
+
+### How to Test This in the Frontend
+
+1. Restart the NestJS backend (`npm run start:dev` in `/Users/eduardobrito/Desktop/finance-app-backend`) and open **Cadence** (`npm run start` in `/Users/eduardobrito/Desktop/finance-app`) on `Pixel_10_Pro` or your phone.
+2. Open the **AI Assistant** tab and test the 3 screenshot fixes immediately:
+   - Ask `"What is my Safe to Spend today?"` — confirm it now defaults to **Personal view** and matches your Dashboard (`+£2,649.00`) to the exact penny instead of showing Household (`£4,149.00`).
+   - Ask `"Simulate buying a £1,200 sofa over 12 months at 0%"` — confirm it runs `simulate_what_if` directly on Turn 1, reports the projected cash/disposable impact in GBP (`£`) without modifying any real data, and **no longer** prints ghost `"tap Confirm below"` text when there is no button.
+   - Ask `"Log an expense of £12 for coffee from HSBC"` — confirm the draft card appears, tap **Confirm**, and verify the transaction saves cleanly through real `TransactionsService.create`.
+3. *(Interactive `UniversalActionDraftCard` for budgets/debts/goals/deletes, clickable `nextSteps` pills, fixed `AppAiChatModal`, Settings AI Provider Priority Order, and live Dashboard auto-refresh ship right next in **Milestone 9B.4**!)*
+
+### Notes / Limitations
+
+- Next roadmap task is **Phase 9B, Milestone 9B.4** (final milestone of Phase 9B!): Unified Modular Frontend Copilot (`<500` Lines), Universal Editable Draft Card, Choice/Next-Step Pills, Configurable AI Priority Order in Settings, Live Model Picker Buttons & Automatic Dashboard Refresh!

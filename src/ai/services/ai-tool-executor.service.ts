@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { AccountTypesService } from 'src/services/account-types/account-types.service';
 import { AccountsService } from 'src/services/accounts/accounts.service';
 import { AlertsService } from 'src/services/alerts/alerts.service';
@@ -19,7 +19,17 @@ import { TemporaryBudgetsService } from 'src/services/temporary-budgets/temporar
 import { TransactionsService } from 'src/services/transactions/transactions.service';
 import { UserService } from 'src/services/user/user.service';
 import { addUtcDays, formatUtcDate } from 'src/utils/common/payday-cycle.util';
-import { AgentAction, getIntParam, getStringParam } from '../core/types';
+import {
+  buildNextStepsForDomain,
+  resolveDomainForAction,
+} from '../core/draft-builder';
+import {
+  AgentAction,
+  AiConfirmedActionReceipt,
+  getFloatParam,
+  getIntParam,
+  getStringParam,
+} from '../core/types';
 import { AiFetchedState } from '../mappers/ai-chat.mapper';
 
 export interface AiCallerContext {
@@ -460,9 +470,11 @@ export class AiToolExecutorService {
 
         case 'simulate_what_if': {
           if (!this.scenariosService) return false;
+          const normalizedSimPayload =
+            this.normalizeScenarioSimulationPayload(parameters);
           const res = await this.scenariosService.simulate(
             user.id,
-            parameters,
+            normalizedSimPayload,
             now,
           );
           fetchedState.whatIfSimulation = { loaded: true, data: asRecord(res) };
@@ -523,6 +535,924 @@ export class AiToolExecutorService {
     } catch (err) {
       recordError(err instanceof Error ? err.message : String(err));
       return true;
+    }
+  }
+
+  /**
+   * Adapts LLM-friendly GBP (£) scenario fields (e.g. total_cost: 1200,
+   * monthly_payment: 100, term_months: 12, apr_percent: 0) into exact
+   * integer-pence (*_minor) & basis-point (*_bps) keys expected by ScenariosService.
+   */
+  normalizeScenarioParameters(
+    rawParams?: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (!rawParams || typeof rawParams !== 'object') return {};
+    const out: Record<string, unknown> = { ...rawParams };
+
+    const gbpToMinorMap: Array<[string, string]> = [
+      ['total_cost', 'total_cost_minor'],
+      ['purchase_price', 'total_cost_minor'],
+      ['amount', 'total_cost_minor'],
+      ['deposit', 'upfront_deposit_minor'],
+      ['upfront_amount', 'upfront_amount_minor'],
+      ['upfront_deposit', 'upfront_deposit_minor'],
+      ['financed_amount', 'financed_amount_minor'],
+      ['principal', 'principal_minor'],
+      ['monthly_payment', 'monthly_payment_minor'],
+      ['monthly_running_cost', 'monthly_running_cost_minor'],
+      ['monthly_savings_delta', 'monthly_savings_delta_minor'],
+      ['new_monthly_savings', 'new_monthly_savings_minor'],
+      ['monthly_net_delta', 'monthly_net_delta_minor'],
+      ['monthly_income_reduction', 'monthly_income_reduction_minor'],
+      ['one_off_bonus', 'one_off_bonus_minor'],
+      ['use_savings', 'use_savings_minor'],
+      ['trade_in', 'trade_in_minor'],
+      ['net_cash_proceeds', 'net_cash_proceeds_minor'],
+    ];
+
+    for (const [gbpKey, minorKey] of gbpToMinorMap) {
+      if (out[minorKey] === undefined && out[gbpKey] !== undefined) {
+        const num = Number(out[gbpKey]);
+        if (Number.isFinite(num)) {
+          out[minorKey] = Math.round(num * 100);
+        }
+      }
+    }
+
+    if (out.apr_bps === undefined && out.apr_percent !== undefined) {
+      const apr = Number(out.apr_percent);
+      if (Number.isFinite(apr)) {
+        out.apr_bps = Math.round(apr * 100);
+      }
+    }
+
+    // Derive financed_amount_minor & 0% monthly_payment_minor when total_cost + term_months provided
+    const totalMinor = Number(out.total_cost_minor || 0);
+    const termMonths = Number(out.term_months || 0);
+    const upfrontMinor = Number(
+      out.upfront_deposit_minor ?? out.upfront_amount_minor ?? 0,
+    );
+    if (totalMinor > 0 && termMonths > 0) {
+      const financed =
+        out.financed_amount_minor !== undefined
+          ? Number(out.financed_amount_minor)
+          : Math.max(0, totalMinor - upfrontMinor);
+      if (out.financed_amount_minor === undefined) {
+        out.financed_amount_minor = financed;
+      }
+      if (
+        out.monthly_payment_minor === undefined &&
+        financed > 0 &&
+        Number(out.apr_bps || 0) === 0
+      ) {
+        out.monthly_payment_minor = Math.ceil(financed / termMonths);
+      }
+    }
+
+    return out;
+  }
+
+  private normalizeScenarioSimulationPayload(
+    raw: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...raw };
+    const nestedParams =
+      (raw.parameters && typeof raw.parameters === 'object'
+        ? (raw.parameters as Record<string, unknown>)
+        : raw.parameters_json && typeof raw.parameters_json === 'object'
+          ? (raw.parameters_json as Record<string, unknown>)
+          : {}) || {};
+
+    // Also scoop top-level GBP fields if LLM put them beside scenario_type
+    const mergedParams = this.normalizeScenarioParameters({
+      ...raw,
+      ...nestedParams,
+    });
+    out.parameters = mergedParams;
+    out.parameters_json = mergedParams;
+    if (!out.view) {
+      out.view = 'personal';
+    }
+    return out;
+  }
+
+  private requireService<T>(service: T | undefined, name: string): T {
+    if (!service) {
+      throw new BadRequestException(`${name} is not available.`);
+    }
+    return service;
+  }
+
+  private requireId(payload: Record<string, unknown>, label: string): string {
+    const id = getStringParam(payload, ['id']).trim();
+    if (!id) {
+      throw new BadRequestException(`${label} id is required.`);
+    }
+    return id;
+  }
+
+  private async resolveCategoryIdByName(
+    categoryName: string,
+    txType: string,
+    userId: string,
+  ): Promise<string | undefined> {
+    if (!categoryName.trim() || !this.categoriesService) return undefined;
+    const all = asRecords(await this.categoriesService.getAll(userId));
+    const matched = all.find(
+      (c) =>
+        typeof c.name === 'string' &&
+        c.name.trim().toLowerCase() === categoryName.trim().toLowerCase(),
+    );
+    if (matched && typeof matched.id === 'string') {
+      return matched.id;
+    }
+    const created = await this.categoriesService.create(
+      {
+        name: categoryName.trim(),
+        type: txType === 'income' ? 'income' : 'expense',
+      },
+      userId,
+    );
+    return typeof created.id === 'string' ? created.id : undefined;
+  }
+
+  private async resolveFallbackAccountId(): Promise<string> {
+    const accountsSvc = this.requireService(
+      this.accountsService,
+      'AccountsService',
+    );
+    const all = asRecords(await accountsSvc.getAll());
+    if (all.length === 0 || typeof all[0].id !== 'string') {
+      throw new BadRequestException(
+        'No financial accounts available. Please create an account first.',
+      );
+    }
+    return all[0].id;
+  }
+
+  /**
+   * Executes ANY confirmed AI draft strictly through the corresponding real
+   * NestJS domain Service under the caller's RLS JWT (zero direct Supabase writes).
+   * Supports both the universal `{ actionType, payload }` envelope and legacy
+   * flat `TransactionDraftCard` / `AccountDraftCard` payloads.
+   */
+  async executeConfirmedAction(
+    rawDraft: Record<string, unknown>,
+    user: AiCallerContext,
+    now: Date = new Date(),
+  ): Promise<AiConfirmedActionReceipt> {
+    let actionType = getStringParam(rawDraft, ['actionType']).trim();
+    let payload: Record<string, unknown> =
+      rawDraft.payload && typeof rawDraft.payload === 'object'
+        ? { ...(rawDraft.payload as Record<string, unknown>) }
+        : {};
+
+    // Merge legacy flat TransactionDraftCard / AccountDraftCard edits cleanly
+    if (!actionType) {
+      if (rawDraft.type === 'create_account') {
+        actionType = 'create_account';
+      } else {
+        actionType = 'create_transaction';
+      }
+    }
+
+    if (actionType === 'create_account') {
+      payload = {
+        ...payload,
+        ...(rawDraft.name !== undefined ? { name: rawDraft.name } : {}),
+        ...(rawDraft.account_type !== undefined
+          ? { type: rawDraft.account_type }
+          : {}),
+        ...(rawDraft.balance !== undefined
+          ? { balance: rawDraft.balance }
+          : {}),
+        ...(rawDraft.is_joint !== undefined
+          ? { is_joint: rawDraft.is_joint }
+          : {}),
+        ...(rawDraft.included_in_safe_to_spend !== undefined
+          ? { included_in_safe_to_spend: rawDraft.included_in_safe_to_spend }
+          : {}),
+        ...(rawDraft.account_purpose !== undefined
+          ? { account_purpose: rawDraft.account_purpose }
+          : {}),
+      };
+    } else if (actionType === 'create_transaction') {
+      payload = {
+        ...payload,
+        ...(rawDraft.amount !== undefined ? { amount: rawDraft.amount } : {}),
+        ...(rawDraft.type !== undefined ? { type: rawDraft.type } : {}),
+        ...(rawDraft.description !== undefined
+          ? { note: rawDraft.description }
+          : rawDraft.note !== undefined
+            ? { note: rawDraft.note }
+            : {}),
+        ...(rawDraft.categoryId !== undefined
+          ? { category_id: rawDraft.categoryId }
+          : {}),
+        ...(rawDraft.categoryName !== undefined
+          ? { category_name: rawDraft.categoryName }
+          : {}),
+        ...(rawDraft.accountId !== undefined
+          ? { account_id: rawDraft.accountId }
+          : {}),
+        ...(rawDraft.savingGoalId !== undefined
+          ? { saving_goal_id: rawDraft.savingGoalId }
+          : {}),
+        ...(rawDraft.scope !== undefined ? { scope: rawDraft.scope } : {}),
+        ...(rawDraft.date !== undefined ? { date: rawDraft.date } : {}),
+        ...(rawDraft.payerId !== undefined
+          ? { paid_by_id: rawDraft.payerId }
+          : {}),
+        ...(rawDraft.allocatedUserId !== undefined
+          ? { allocated_user_id: rawDraft.allocatedUserId }
+          : {}),
+        ...(rawDraft.allocationMode !== undefined
+          ? { allocation_mode: rawDraft.allocationMode }
+          : {}),
+        ...(rawDraft.responsibility_type !== undefined
+          ? { responsibility_type: rawDraft.responsibility_type }
+          : {}),
+        ...(rawDraft.transfer_to_account_id !== undefined
+          ? { transfer_to_account_id: rawDraft.transfer_to_account_id }
+          : {}),
+        ...(rawDraft.status !== undefined ? { status: rawDraft.status } : {}),
+      };
+    } else if (Object.keys(payload).length === 0) {
+      payload = { ...rawDraft };
+    }
+
+    const domain = resolveDomainForAction(actionType);
+    const nextSteps = buildNextStepsForDomain(domain);
+    const receipt = (
+      data: unknown,
+      summary: string,
+    ): AiConfirmedActionReceipt => ({
+      success: true,
+      actionType,
+      domain,
+      summary,
+      data,
+      nextSteps,
+    });
+
+    switch (actionType) {
+      // --- Accounts ---
+      case 'create_account': {
+        const svc = this.requireService(
+          this.accountsService,
+          'AccountsService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created account "${getStringParam(payload, ['name'], 'Account')}".`,
+        );
+      }
+      case 'update_account': {
+        const svc = this.requireService(
+          this.accountsService,
+          'AccountsService',
+        );
+        const id = this.requireId(payload, 'account');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated account.`);
+      }
+      case 'delete_account': {
+        const svc = this.requireService(
+          this.accountsService,
+          'AccountsService',
+        );
+        const id = this.requireId(payload, 'account');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted account.`);
+      }
+
+      // --- Account Types ---
+      case 'create_account_type': {
+        const svc = this.requireService(
+          this.accountTypesService,
+          'AccountTypesService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created account type "${getStringParam(payload, ['name'])}".`,
+        );
+      }
+      case 'update_account_type': {
+        const svc = this.requireService(
+          this.accountTypesService,
+          'AccountTypesService',
+        );
+        const id = this.requireId(payload, 'account_type');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated account type.`);
+      }
+      case 'delete_account_type': {
+        const svc = this.requireService(
+          this.accountTypesService,
+          'AccountTypesService',
+        );
+        const id = this.requireId(payload, 'account_type');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted account type.`);
+      }
+
+      // --- Categories ---
+      case 'create_category': {
+        const svc = this.requireService(
+          this.categoriesService,
+          'CategoriesService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created category "${getStringParam(payload, ['name'])}".`,
+        );
+      }
+      case 'update_category': {
+        const svc = this.requireService(
+          this.categoriesService,
+          'CategoriesService',
+        );
+        const id = this.requireId(payload, 'category');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated category.`);
+      }
+      case 'delete_category': {
+        const svc = this.requireService(
+          this.categoriesService,
+          'CategoriesService',
+        );
+        const id = this.requireId(payload, 'category');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted category.`);
+      }
+
+      // --- Expense Natures ---
+      case 'create_expense_nature': {
+        const svc = this.requireService(
+          this.expenseNaturesService,
+          'ExpenseNaturesService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created expense nature "${getStringParam(payload, ['name'])}".`,
+        );
+      }
+      case 'update_expense_nature': {
+        const svc = this.requireService(
+          this.expenseNaturesService,
+          'ExpenseNaturesService',
+        );
+        const id = this.requireId(payload, 'expense_nature');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated expense nature.`);
+      }
+      case 'delete_expense_nature': {
+        const svc = this.requireService(
+          this.expenseNaturesService,
+          'ExpenseNaturesService',
+        );
+        const id = this.requireId(payload, 'expense_nature');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted expense nature.`);
+      }
+
+      // --- Transactions & Splits ---
+      case 'create_transaction': {
+        const txType = getStringParam(payload, ['type'], 'expense');
+        const amount = getFloatParam(payload, ['amount'], 0);
+        const savingGoalId = getStringParam(payload, [
+          'saving_goal_id',
+          'savingGoalId',
+        ]).trim();
+
+        // Route saving goal deposits properly via SavingsService.contribute (internal transfer)
+        if (txType === 'saving' && savingGoalId && this.savingsService) {
+          const contributed = await this.savingsService.contribute(
+            savingGoalId,
+            {
+              amount,
+              from_account_id:
+                getStringParam(payload, [
+                  'from_account_id',
+                  'account_id',
+                  'accountId',
+                ]) || undefined,
+              note:
+                getStringParam(payload, ['note', 'description']) || undefined,
+            },
+            user.id,
+            now,
+          );
+          return receipt(
+            contributed,
+            `Contributed £${amount.toFixed(2)} toward saving goal.`,
+          );
+        }
+
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const accountId =
+          getStringParam(payload, ['account_id', 'accountId']).trim() ||
+          (await this.resolveFallbackAccountId());
+
+        let categoryId = getStringParam(payload, [
+          'category_id',
+          'categoryId',
+        ]).trim();
+        const categoryName = getStringParam(payload, [
+          'category_name',
+          'categoryName',
+        ]).trim();
+        if (
+          !categoryId &&
+          categoryName &&
+          categoryName.toLowerCase() !== 'uncategorized'
+        ) {
+          categoryId =
+            (await this.resolveCategoryIdByName(
+              categoryName,
+              txType,
+              user.id,
+            )) || '';
+        }
+
+        const rawAllocMode = getStringParam(payload, ['allocation_mode']);
+        const allocatedUserId = getStringParam(payload, ['allocated_user_id']);
+        const normalizedAllocMode =
+          rawAllocMode === 'single_user' && allocatedUserId
+            ? allocatedUserId === user.id
+              ? 'mine'
+              : 'partner'
+            : rawAllocMode || undefined;
+
+        const txBody: Record<string, unknown> = {
+          account_id: accountId,
+          ...(categoryId ? { category_id: categoryId } : {}),
+          amount,
+          type: txType === 'saving' ? 'transfer' : txType,
+          date: getStringParam(
+            payload,
+            ['date'],
+            now.toISOString().split('T')[0],
+          ),
+          note: getStringParam(
+            payload,
+            ['note', 'description'],
+            'Confirmed via AI Assistant',
+          ),
+          scope: getStringParam(payload, ['scope'], 'household'),
+          responsibility_type: getStringParam(
+            payload,
+            ['responsibility_type'],
+            'personal',
+          ),
+          status: getStringParam(payload, ['status'], 'posted'),
+          ...(payload.paid_by_id !== undefined
+            ? { paid_by_id: payload.paid_by_id }
+            : {}),
+          ...(normalizedAllocMode
+            ? { allocation_mode: normalizedAllocMode }
+            : {}),
+          ...(payload.transfer_to_account_id
+            ? { transfer_to_account_id: payload.transfer_to_account_id }
+            : {}),
+        };
+
+        const created = await svc.create(txBody, user.id);
+        return receipt(
+          created,
+          `Logged ${txType} of £${amount.toFixed(2)} ("${String(txBody.note)}").`,
+        );
+      }
+      case 'update_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const id = this.requireId(payload, 'transaction');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated transaction.`);
+      }
+      case 'delete_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const id = this.requireId(payload, 'transaction');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted transaction.`);
+      }
+
+      // --- Recurring Bills ---
+      case 'create_recurring_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const created = await svc.createRecurring(payload, user.id);
+        return receipt(
+          created,
+          `Created recurring bill "${getStringParam(payload, ['note'], 'Bill')}".`,
+        );
+      }
+      case 'update_recurring_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const id = this.requireId(payload, 'recurring_transaction');
+        const updated = await svc.updateRecurring(id, payload);
+        return receipt(updated, `Updated recurring bill.`);
+      }
+      case 'pay_recurring_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const id = this.requireId(payload, 'recurring_transaction');
+        const paid = await svc.payRecurring(id, payload, user.id);
+        return receipt(paid, `Marked recurring bill as paid.`);
+      }
+      case 'delete_recurring_transaction': {
+        const svc = this.requireService(
+          this.transactionsService,
+          'TransactionsService',
+        );
+        const id = this.requireId(payload, 'recurring_transaction');
+        const deleted = await svc.deleteRecurring(id, user.id);
+        return receipt(deleted, `Deleted recurring bill.`);
+      }
+
+      // --- Budgets ---
+      case 'create_budget': {
+        const svc = this.requireService(this.budgetsService, 'BudgetsService');
+        let categoryId = getStringParam(payload, [
+          'category_id',
+          'categoryId',
+        ]).trim();
+        const categoryName = getStringParam(payload, [
+          'category_name',
+          'category',
+          'categoryName',
+        ]).trim();
+        if (!categoryId && categoryName) {
+          categoryId =
+            (await this.resolveCategoryIdByName(
+              categoryName,
+              'expense',
+              user.id,
+            )) || '';
+        }
+        const amount = getFloatParam(payload, ['amount', 'limit'], 0);
+        const month = getIntParam(payload, ['month'], now.getUTCMonth() + 1);
+        const year = getIntParam(payload, ['year'], now.getUTCFullYear());
+        const created = await svc.create(
+          {
+            ...payload,
+            category_id: categoryId,
+            amount,
+            month,
+            year,
+          },
+          user.id,
+        );
+        return receipt(
+          created,
+          `Created £${amount.toFixed(2)} budget${categoryName ? ` for ${categoryName}` : ''} (${month}/${year}).`,
+        );
+      }
+      case 'update_budget': {
+        const svc = this.requireService(this.budgetsService, 'BudgetsService');
+        const id = this.requireId(payload, 'budget');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated budget.`);
+      }
+      case 'delete_budget': {
+        const svc = this.requireService(this.budgetsService, 'BudgetsService');
+        const id = this.requireId(payload, 'budget');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted budget.`);
+      }
+
+      // --- Temporary / Holiday Budgets ---
+      case 'create_temporary_budget': {
+        const svc = this.requireService(
+          this.temporaryBudgetsService,
+          'TemporaryBudgetsService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created temporary budget plan "${getStringParam(payload, ['name'], 'Plan')}".`,
+        );
+      }
+      case 'update_temporary_budget': {
+        const svc = this.requireService(
+          this.temporaryBudgetsService,
+          'TemporaryBudgetsService',
+        );
+        const id = this.requireId(payload, 'temporary_budget');
+        const updated = await svc.update(id, payload);
+        return receipt(updated, `Updated temporary budget plan.`);
+      }
+      case 'delete_temporary_budget': {
+        const svc = this.requireService(
+          this.temporaryBudgetsService,
+          'TemporaryBudgetsService',
+        );
+        const id = this.requireId(payload, 'temporary_budget');
+        const deleted = await svc.delete(id);
+        return receipt(deleted, `Deleted temporary budget plan.`);
+      }
+
+      // --- Income Sources ---
+      case 'create_income_source': {
+        const svc = this.requireService(
+          this.incomeSourcesService,
+          'IncomeSourcesService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created income source "${getStringParam(payload, ['name'], 'Income')}".`,
+        );
+      }
+      case 'update_income_source': {
+        const svc = this.requireService(
+          this.incomeSourcesService,
+          'IncomeSourcesService',
+        );
+        const id = this.requireId(payload, 'income_source');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated income source.`);
+      }
+      case 'delete_income_source': {
+        const svc = this.requireService(
+          this.incomeSourcesService,
+          'IncomeSourcesService',
+        );
+        const id = this.requireId(payload, 'income_source');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted income source.`);
+      }
+
+      // --- Financial Calendar ---
+      case 'create_calendar_event': {
+        const svc = this.requireService(
+          this.calendarService,
+          'CalendarService',
+        );
+        const created = await svc.createEvent(payload, user.id, now);
+        return receipt(
+          created,
+          `Scheduled planned event "${getStringParam(payload, ['title'], 'Event')}".`,
+        );
+      }
+      case 'update_calendar_event': {
+        const svc = this.requireService(
+          this.calendarService,
+          'CalendarService',
+        );
+        const id = this.requireId(payload, 'calendar_event');
+        const updated = await svc.updateEvent(id, payload, now);
+        return receipt(updated, `Updated planned calendar event.`);
+      }
+      case 'reconcile_calendar_event': {
+        const svc = this.requireService(
+          this.calendarService,
+          'CalendarService',
+        );
+        const id = this.requireId(payload, 'calendar_event');
+        const reconciled = await svc.reconcileEvent(id, payload, user.id, now);
+        return receipt(reconciled, `Reconciled planned event as paid.`);
+      }
+      case 'delete_calendar_event': {
+        const svc = this.requireService(
+          this.calendarService,
+          'CalendarService',
+        );
+        const id = this.requireId(payload, 'calendar_event');
+        const deleted = await svc.deleteEvent(id, user.id);
+        return receipt(deleted, `Deleted planned calendar event.`);
+      }
+
+      // --- Debts ---
+      case 'create_debt': {
+        const svc = this.requireService(this.debtsService, 'DebtsService');
+        const created = await svc.create(payload, user.id, now);
+        return receipt(
+          created,
+          `Added debt "${getStringParam(payload, ['creditor'], 'Debt')}".`,
+        );
+      }
+      case 'update_debt': {
+        const svc = this.requireService(this.debtsService, 'DebtsService');
+        const id = this.requireId(payload, 'debt');
+        const updated = await svc.update(id, payload, now);
+        return receipt(updated, `Updated debt details.`);
+      }
+      case 'record_debt_payment': {
+        const svc = this.requireService(this.debtsService, 'DebtsService');
+        const id = this.requireId(payload, 'debt');
+        const recorded = await svc.recordPayment(id, payload, user.id, now);
+        return receipt(recorded, `Recorded debt payment.`);
+      }
+      case 'mark_debt_paid': {
+        const svc = this.requireService(this.debtsService, 'DebtsService');
+        const id = this.requireId(payload, 'debt');
+        const marked = await svc.markPaidOff(id, payload, user.id, now);
+        return receipt(marked, `Marked debt as paid off.`);
+      }
+      case 'delete_debt': {
+        const svc = this.requireService(this.debtsService, 'DebtsService');
+        const id = this.requireId(payload, 'debt');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted debt record.`);
+      }
+
+      // --- Savings ---
+      case 'create_saving_goal': {
+        const svc = this.requireService(this.savingsService, 'SavingsService');
+        const created = await svc.create(payload, user.id);
+        return receipt(
+          created,
+          `Created saving goal "${getStringParam(payload, ['name'], 'Goal')}".`,
+        );
+      }
+      case 'update_saving_goal': {
+        const svc = this.requireService(this.savingsService, 'SavingsService');
+        const id = this.requireId(payload, 'saving_goal');
+        const updated = await svc.update(id, payload, user.id);
+        return receipt(updated, `Updated saving goal.`);
+      }
+      case 'contribute_saving_goal': {
+        const svc = this.requireService(this.savingsService, 'SavingsService');
+        const id = this.requireId(payload, 'saving_goal');
+        const fromAccountId = getStringParam(payload, [
+          'from_account_id',
+          'account_id',
+        ]);
+        const contributed = await svc.contribute(
+          id,
+          {
+            ...payload,
+            ...(fromAccountId ? { from_account_id: fromAccountId } : {}),
+          },
+          user.id,
+          now,
+        );
+        return receipt(contributed, `Contributed to saving goal.`);
+      }
+      case 'withdraw_saving_goal': {
+        const svc = this.requireService(this.savingsService, 'SavingsService');
+        const id = this.requireId(payload, 'saving_goal');
+        const toAccountId = getStringParam(payload, [
+          'to_account_id',
+          'account_id',
+        ]);
+        const withdrawn = await svc.withdraw(
+          id,
+          {
+            ...payload,
+            ...(toAccountId ? { to_account_id: toAccountId } : {}),
+          },
+          user.id,
+          now,
+        );
+        return receipt(withdrawn, `Recorded withdrawal from saving goal.`);
+      }
+      case 'delete_saving_goal': {
+        const svc = this.requireService(this.savingsService, 'SavingsService');
+        const id = this.requireId(payload, 'saving_goal');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted saving goal.`);
+      }
+
+      // --- Couple Settlements ---
+      case 'create_settlement': {
+        const svc = this.requireService(
+          this.settlementsService,
+          'SettlementsService',
+        );
+        const created = await svc.create(payload, user.id);
+        return receipt(created, `Recorded couple settlement.`);
+      }
+      case 'delete_settlement': {
+        const svc = this.requireService(
+          this.settlementsService,
+          'SettlementsService',
+        );
+        const id = this.requireId(payload, 'settlement');
+        const deleted = await svc.delete(id);
+        return receipt(deleted, `Deleted settlement record.`);
+      }
+
+      // --- Scenarios ---
+      case 'create_scenario': {
+        const svc = this.requireService(
+          this.scenariosService,
+          'ScenariosService',
+        );
+        const normalizedParams = this.normalizeScenarioParameters(
+          (payload.parameters as Record<string, unknown>) ||
+            (payload.parameters_json as Record<string, unknown>) ||
+            {},
+        );
+        const created = await svc.create(
+          {
+            ...payload,
+            parameters: normalizedParams,
+            parameters_json: normalizedParams,
+          },
+          user.id,
+        );
+        return receipt(
+          created,
+          `Saved What-If scenario "${getStringParam(payload, ['name'], 'Scenario')}".`,
+        );
+      }
+      case 'update_scenario': {
+        const svc = this.requireService(
+          this.scenariosService,
+          'ScenariosService',
+        );
+        const id = this.requireId(payload, 'scenario');
+        const normalizedParams =
+          payload.parameters || payload.parameters_json
+            ? this.normalizeScenarioParameters(
+                (payload.parameters as Record<string, unknown>) ||
+                  (payload.parameters_json as Record<string, unknown>) ||
+                  {},
+              )
+            : undefined;
+        const updated = await svc.update(id, {
+          ...payload,
+          ...(normalizedParams
+            ? {
+                parameters: normalizedParams,
+                parameters_json: normalizedParams,
+              }
+            : {}),
+        });
+        return receipt(updated, `Updated What-If scenario.`);
+      }
+      case 'convert_scenario': {
+        const svc = this.requireService(
+          this.scenariosService,
+          'ScenariosService',
+        );
+        const id = this.requireId(payload, 'scenario');
+        const converted = await svc.convert(
+          id,
+          user.id,
+          { ...payload, confirm: true },
+          now,
+        );
+        return receipt(
+          converted,
+          `Converted What-If scenario into planned events/debts.`,
+        );
+      }
+      case 'delete_scenario': {
+        const svc = this.requireService(
+          this.scenariosService,
+          'ScenariosService',
+        );
+        const id = this.requireId(payload, 'scenario');
+        const deleted = await svc.delete(id, user.id);
+        return receipt(deleted, `Deleted What-If scenario.`);
+      }
+
+      // --- Alerts ---
+      case 'dismiss_alert': {
+        const svc = this.requireService(this.alertsService, 'AlertsService');
+        const id = this.requireId(payload, 'alert');
+        const dismissed = await svc.dismissAlert(id, user.id);
+        return receipt(dismissed, `Dismissed alert.`);
+      }
+      case 'update_alert_preferences': {
+        const svc = this.requireService(this.alertsService, 'AlertsService');
+        const updated = await svc.updatePreferences(user.id, payload, now);
+        return receipt(updated, `Updated calm alert preferences.`);
+      }
+
+      // --- Profile / Payday Settings ---
+      case 'update_user_profile': {
+        const svc = this.requireService(this.userService, 'UserService');
+        const updated = await svc.updateProfile(user.id, payload);
+        return receipt(updated, `Updated your profile and payday settings.`);
+      }
+
+      default:
+        throw new BadRequestException(
+          `Unsupported AI action type: "${actionType}".`,
+        );
     }
   }
 }

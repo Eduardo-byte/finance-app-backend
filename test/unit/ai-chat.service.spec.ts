@@ -111,7 +111,10 @@ describe('AiChatService', () => {
       };
 
       const result = (service as any).mapActionToDraft(action, fetchedState);
-      expect(result).toEqual({
+      expect(result).toMatchObject({
+        actionType: 'create_transaction',
+        domain: 'transactions',
+        riskLevel: 'normal',
         amount: 25.5,
         description: 'Tesco purchase',
         categoryName: 'Groceries',
@@ -148,7 +151,10 @@ describe('AiChatService', () => {
       };
 
       const result = (service as any).mapActionToDraft(action, fetchedState);
-      expect(result).toEqual({
+      expect(result).toMatchObject({
+        actionType: 'create_transaction',
+        domain: 'transactions',
+        riskLevel: 'normal',
         amount: 10,
         description: 'Monthly pay',
         categoryName: 'Salary',
@@ -184,7 +190,10 @@ describe('AiChatService', () => {
       };
 
       const result = (service as any).mapActionToDraft(action, fetchedState);
-      expect(result).toEqual({
+      expect(result).toMatchObject({
+        actionType: 'create_account',
+        domain: 'accounts',
+        riskLevel: 'normal',
         type: 'create_account',
         name: 'HSBC',
         account_type: 'bank',

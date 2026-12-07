@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common';
 import { User } from '@supabase/supabase-js';
 import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { AiConfirmedActionReceipt } from 'src/ai/core/types';
 import {
   AiChatRequestDto,
   AiModelsDiscoveryResponseDto,
@@ -45,9 +46,16 @@ export class AiChatController {
   }
 
   @Post('confirm-action')
-  async confirmAction(@Body() body: ConfirmActionDraftDto) {
+  async confirmAction(
+    @Body() body: ConfirmActionDraftDto,
+    @Req() req?: AuthenticatedAiRequest,
+  ): Promise<AiConfirmedActionReceipt> {
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
     return this.aiChatService.confirmAction(
       body as unknown as Record<string, unknown>,
+      caller,
     );
   }
 }

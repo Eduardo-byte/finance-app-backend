@@ -44,6 +44,11 @@ export interface SavingGoal {
   target_date?: string;
 }
 
+export interface AiChoiceOption {
+  text: string;
+  value: string;
+}
+
 export interface AgentAction {
   type: string;
   parameters?: Record<string, unknown>;
@@ -53,7 +58,40 @@ export interface AgentData {
   action?: AgentAction;
   actions?: AgentAction[];
   reply: string;
-  choices?: { text: string; value: string }[] | null;
+  choices?: AiChoiceOption[] | null;
+  nextSteps?: AiChoiceOption[] | null;
+}
+
+export type AiDraftRiskLevel = 'normal' | 'destructive';
+
+export interface AiDraftEditableField {
+  key: string;
+  label: string;
+  fieldType: 'text' | 'number' | 'date' | 'select' | 'boolean';
+  value: unknown;
+  options?: Array<{ label: string; value: string }>;
+  required?: boolean;
+}
+
+export interface AiActionDraft extends Record<string, unknown> {
+  actionType: string;
+  domain: string;
+  title: string;
+  summary: string;
+  riskLevel: AiDraftRiskLevel;
+  editableFields: AiDraftEditableField[];
+  payload: Record<string, unknown>;
+  confidence: number;
+  needsConfirmation: true;
+}
+
+export interface AiConfirmedActionReceipt {
+  success: true;
+  actionType: string;
+  domain: string;
+  summary: string;
+  data: unknown;
+  nextSteps: AiChoiceOption[];
 }
 
 export function getStringParam(
@@ -80,7 +118,7 @@ export function getFloatParam(
 ): number {
   for (const key of keys) {
     const val = obj[key];
-    if (typeof val === 'number') {
+    if (typeof val === 'number' && Number.isFinite(val)) {
       return val;
     }
     if (typeof val === 'string') {
@@ -100,7 +138,7 @@ export function getIntParam(
 ): number {
   for (const key of keys) {
     const val = obj[key];
-    if (typeof val === 'number') {
+    if (typeof val === 'number' && Number.isFinite(val)) {
       return Math.round(val);
     }
     if (typeof val === 'string') {
@@ -108,6 +146,23 @@ export function getIntParam(
       if (!isNaN(parsed)) {
         return parsed;
       }
+    }
+  }
+  return defaultValue;
+}
+
+export function getBoolParam(
+  obj: Record<string, unknown>,
+  keys: string[],
+  defaultValue?: boolean,
+): boolean | undefined {
+  for (const key of keys) {
+    const val = obj[key];
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      if (lower === 'true' || lower === '1' || lower === 'yes') return true;
+      if (lower === 'false' || lower === '0' || lower === 'no') return false;
     }
   }
   return defaultValue;
