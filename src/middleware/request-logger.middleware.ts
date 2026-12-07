@@ -31,6 +31,11 @@ const SENSITIVE_KEY_SUBSTRINGS = [
   'privatekey',
   'authorization',
   'cookie',
+  'file_content_base64',
+  'csv_text',
+  'raw_statement',
+  'raw_content',
+  'statement_text',
 ];
 
 const SENSITIVE_TOKEN_KEYS = new Set([

@@ -23,6 +23,7 @@ import { CalendarModule } from './module/calendar.module';
 import { DebtsModule } from './module/debts.module';
 import { ForecastModule } from './module/forecast.module';
 import { ScenariosModule } from './module/scenarios.module';
+import { ImportsModule } from './module/imports.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
 import { DatabaseController } from './controllers/database.controller';
 
@@ -40,6 +41,7 @@ import { DatabaseController } from './controllers/database.controller';
     DebtsModule,
     ForecastModule,
     ScenariosModule,
+    ImportsModule,
     UserModule,
     AccountsModule,
     TransactionsModule,

@@ -2577,3 +2577,173 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next roadmap milestone is **Phase 8, Milestone 8.3**: Review Queue & Idempotent Confirmation API (`ImportsModule` — `POST /imports/parse`, `GET /imports/:id`, `PATCH /imports/:id/rows/:rowId`, `POST /imports/:id/confirm`, completing all of Phase 8).
+
+
+
+---
+
+## 2026-12-07 — Phase 8, Milestone 8.3: Review Queue & Idempotent Confirmation API (`ImportsModule`) (Completes Phase 8)
+
+### What Was Changed
+
+- Raised Express JSON/urlencoded body limits to `15mb` in `/Users/eduardobrito/Desktop/finance-app-backend/src/main.ts` so up to `10 MB` base64-encoded UK bank PDF statements upload cleanly.
+- Hardened `/Users/eduardobrito/Desktop/finance-app-backend/src/middleware/request-logger.middleware.ts` to redact `file_content_base64`, `csv_text`, `raw_statement`, `raw_content`, and `statement_text` keys so raw bank statements are never logged (`Rule F18`).
+- Created `ImportsModule` vertical slice (`src/repositories/imports.repository.ts`, `src/services/imports.service.ts`, `src/controllers/imports.controller.ts`, `src/module/imports.module.ts`) and registered it in `src/app.module.ts`:
+  - `POST /imports/parse`: parses uploaded HSBC UK, Chase UK, Revolut UK, or Generic CSV/PDF statements 100% locally in Node (zero external AI upload, `Rule F12`), checks `UNIQUE (account_id, file_hash)` for idempotent re-uploads (`alreadyImported: true`), classifies & deduplicates via Milestone 8.2, and persists the review queue (`statement_imports` + `statement_import_rows`) with rollback on error.
+  - `GET /imports` & `GET /imports/:id`: returns import metadata, ordered review-queue rows, and live balance reconciliation summary.
+  - `PATCH /imports/:id/rows/:rowId`: lets users override merchant, `suggested_type`, category, transfer account, debt link, or `row_status`, automatically promoting reviewed `review_required` rows to `ready` and blocking edits on confirmed imports with `409 Conflict`.
+  - `POST /imports/:id/confirm`: enforces the `review_required` gate (`400` until resolved/skipped or explicitly overridden), commits approved expenses/income/refunds/transfers/debt payments with `import_fingerprint` stamped, reconciles matching open `planned_events` 1-to-1 (`Rule F8`), guarantees `alreadyConfirmed: true` idempotency on replay, and executes full compensating rollback (reverting transactions, debt payments, debt balances, planned events, and row statuses) if any step fails mid-batch.
+  - `DELETE /imports/:id`: removes unconfirmed imports cleanly (blocks deleting confirmed audit records with `409`).
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-imports.spec.ts` (4 comprehensive end-to-end tests with anonymized HSBC CSV & PDF, Chase CSV, and Revolut CSV fixtures) and checked off **Milestone 8.3** (completing all of **Phase 8**) in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Completes the end-to-end backend UK bank statement import workflow with strict human-in-the-loop review, 100% file & row idempotency, zero double-counting of transfers/repayments/planned bills, zero raw statement logging, and atomic rollback safety (`Rules F5, F8, F12, F18`).
+
+### How It Works
+
+- Uploaded base64 PDFs or CSVs are decoded in memory, hashed (`SHA-256`), parsed locally via `StatementParserRegistry`, classified via `classifyAndReconcileStatement()`, stored in the RLS-protected review queue, edited via `PATCH`, and atomically committed via `POST /imports/:id/confirm` into `TransactionsService`, `DebtsService`, and `CalendarService.reconcileEvent()`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/repositories/imports.repository.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/imports.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/imports.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/imports.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/statement-imports.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/main.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/middleware/request-logger.middleware.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/statement-imports.spec.ts` verifying raw-statement log redaction (`Rule F18`), anonymized HSBC CSV/PDF + Chase CSV + Revolut CSV local parsing & file-hash idempotency, `review_required` `400` gate, `PATCH` row override & `409` confirmed guard, atomic commit + 1-to-1 planned-event reconciliation + idempotent replay, and full compensating rollback on mid-batch DB failure.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 5 live HTTP/RLS smoke checks + exact 0p balance restoration on port 3981 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **33/33 suites, 240/240 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks (port `3981`): **5/5 PASS** (`POST /imports/parse` base64 HSBC CSV + `alreadyImported: true` on re-upload; partner blocked with `404` on personal import; `400` review gate + `PATCH` row skip; `POST /imports/:id/confirm` committed 2 rows, reconciled temporary Octopus planned event 1-to-1, replayed with `alreadyConfirmed: true` & `0` duplicates, blocked post-confirm `PATCH` with `409`; full teardown restored checking balance with exact `0p` drift).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Strictly additive `/imports` REST API; zero breaking changes to any existing mobile screen. **Phase 11, Milestone 11.4** (`StatementImportModal.tsx`) will consume `POST /imports/parse`, `GET /imports/:id`, `PATCH /imports/:id/rows/:rowId`, and `POST /imports/:id/confirm` directly.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and launch **Cadence** signed into your account.
+2. Pull-to-refresh **Dashboard**, **Money Hub** (`Accounts`, `Budgets`, `Bills`, `Savings`), **Transactions**, and **Analytics** — confirm all screens load cleanly with your live balances and zero error banners after registering `ImportsModule` and updating Express payload limits.
+3. *(Interactive CSV/PDF bank statement picker, opening/closing balance reconciliation banner, duplicate/review filters, and confirm button will be wired in Phase 11, Milestone 11.4.)*
+
+### Notes / Limitations
+
+- **Phase 8 is 100% complete (`30/54` PRD milestones complete!).**
+- Next roadmap milestone is **Phase 9, Milestone 9.1**: Upgrade `AnalyticsService` With Cash-Flow Breakdowns & Factual Insights.
+
+
+
+---
+
+## 2026-12-07 — Phase 9, Milestone 9.1: Upgrade `AnalyticsService` With Cash-Flow Breakdowns & Factual Insights
+
+### What Was Changed
+
+- Built pure deterministic Analytics v2 & Factual Insights engine `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/analytics-v2.util.ts` (`calculateAnalyticsV2`):
+  - Preserved 100% backwards compatibility with existing `byCategory`, `byNature`, and `summary` fields (excluding transfers/settlements and netting refunds per `Rule F5`).
+  - Added all **9 cash-flow breakdowns** in exact integer pence + major `£`:
+    1. `fixedVsVariable` (Fixed vs Variable spend & shares)
+    2. `essentialVsDiscretionary` (Essential vs Discretionary spend & shares)
+    3. `topMerchants` (Top 10 refund-netted merchants using `merchant_normalized` / `normalizeUkMerchantName`)
+    4. `averageMonthlySpend` + `spendVsAverageDelta` / `spendVsAveragePercent` (vs trailing 3-month average)
+    5. `monthlyDebtRepayments` (from `debt_payments`, strictly separated from consumption spend)
+    6. `actualNetSavings` vs `plannedMonthlySavings` (from `saving_goal_contributions` / net savings transfers)
+    7. `netCashFlow` (`income - expense - debtRepayments`)
+    8. `netFinancialPosition` (`liquidSpendable + totalSavings - totalDebt`)
+    9. `recurringTrend` (current recurring spend vs trailing 3-month average with `rising | stable | falling` direction)
+  - Generated all **7 factual, explainable, non-judgmental, emoji-free insights (`Rule F13`, zero arbitrary health score)**: `pre_payday_low_balance`, `overdraft_usage`, `repeated_emergency_withdrawal`, `rising_recurring_commitments`, `upcoming_promo_expiry` (never alarming on healthy on-track 0% instalment plans), `category_spike` (`>= +30%` and `>= £30` vs trailing average), and `savings_shortfall_risk`.
+- Upgraded `/Users/eduardobrito/Desktop/finance-app-backend/src/services/analytics.service.ts`, `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/analytics.controller.ts`, and `/Users/eduardobrito/Desktop/finance-app-backend/src/module/analytics.module.ts`:
+  - Added optional `cycle_mode=calendar|payday` query support on `GET /analytics` alongside `month`, `year`, and `filter` (`my_share | household | combined`).
+  - Wired `@Optional()` `AccountsRepository`, `DebtsRepository`, `SavingsRepository`, and `BudgetsRepository` in parallel under RLS and exported `AnalyticsService` for Phase 12 AI tools.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/analytics-v2.spec.ts` (4 tests) and checked off **Milestone 9.1** in `DOCS/PRD.md`.
+
+### Why It Was Changed
+
+- Replaces shallow pie-only summaries with true Fixed/Variable, Essential/Discretionary, Top Merchants, Debt Repayments, Actual Net Savings, Net Cash Flow, Net Financial Position, Recurring Trend, and calm factual anomaly insights without arbitrary financial health scores (`Rule F13`).
+
+### How It Works
+
+- `GET /analytics` computes the requested UTC calendar month or payday cycle window, fetches active-period + trailing 3-month historical transactions alongside RLS-scoped accounts, debts, debt payments, saving goals/contributions, recurring bills, and budgets in parallel, and delegates all arithmetic and insight generation to `calculateAnalyticsV2()`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/utils/analytics-v2.util.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/analytics-v2.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/services/analytics.service.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/controllers/analytics.controller.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/module/analytics.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/PRD.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/analytics-v2.spec.ts` verifying all 9 cash-flow breakdowns with refund netting & transfer exclusion, all 7 factual insights with zero emojis and zero health score, non-alarm behavior for healthy on-track 0% instalment plans, `cycle_mode=payday` bounds, and `400` validation guards.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test
+TZ=Europe/London npm test
+npm run lint
+npm run build
+# Plus 4 live HTTP/RLS smoke checks on port 3980 against Supabase Cloud
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **34/34 suites, 244/244 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP/RLS smoke checks (port `3980`): **4/4 PASS** (`my_share`, `household`, `combined`, and `cycle_mode=payday` returned complete v2 payloads with zero `healthScore`; Eduardo & Monica `my_share` `netFinancialPosition.liquidSpendableMinor` matched each user's Personal Dashboard `availableCashToday` to `0p` drift; invalid `filter`/`cycle_mode` rejected with `400`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- 100% backwards compatible with existing `AnalyticsScreen.tsx` (`byCategory`, `byNature`, `summary` preserved identically); **Phase 11, Milestone 11.5** (`SpendingAnalyticsView.tsx`) will render all new v2 cash-flow breakdowns, Top Merchants, Payday vs Calendar toggle, and factual insight cards.
+
+### How to Test This in the Frontend
+
+1. Start the NestJS backend (`npm run start:dev` in `finance-app-backend`, or deploy to Render) and launch **Cadence** signed into your account.
+2. Open the **Analytics** tab — verify the Category & Nature charts, Income/Expense/Net totals, month selector (`<` / `>`), and **Combined / My Share / Household** filter buttons all load smoothly with zero error banners.
+3. Pull-to-refresh **Dashboard** and **Transactions** to confirm zero regressions across the app. *(The full Fixed/Variable, Essential/Discretionary, Top Merchants, Net Financial Position, and Factual Insights cards wire directly into this upgraded payload in Phase 11, Milestone 11.5.)*
+
+### Notes / Limitations
+
+- Next roadmap milestone is **Phase 9, Milestone 9.2**: Configurable Calm `AlertsModule` (`alert_preferences` & `financial_alerts` migration + deterministic `90/60/30/7`-day promo & cash-flow alert engine — completes all of Phase 9).
