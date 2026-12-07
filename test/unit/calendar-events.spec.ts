@@ -4,11 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { CalendarRepository } from 'src/repositories/calendar.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { CalendarService } from 'src/services/calendar.service';
-import { TransactionsService } from 'src/services/transactions.service';
+import { CalendarRepository } from 'src/repositories/calendar/calendar.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { CalendarService } from 'src/services/calendar/calendar.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
 
 describe('Phase 5 Milestone 5.2 — CalendarService CRUD, Status Lifecycle & 1-to-1 Reconciliation', () => {
   let service: CalendarService;

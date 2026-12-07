@@ -1,4 +1,4 @@
-import { DashboardService } from '../../src/services/dashboard.service';
+import { DashboardService } from '../../src/services/dashboard/dashboard.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

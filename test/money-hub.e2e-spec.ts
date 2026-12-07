@@ -1,8 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { CategoriesService } from '../src/services/categories.service';
-import { CategoriesRepository } from '../src/repositories/categories.repository';
-import { TransactionsService } from '../src/services/transactions.service';
-import { TransactionsRepository } from '../src/repositories/transactions.repository';
+import { CategoriesService } from '../src/services/categories/categories.service';
+import { CategoriesRepository } from '../src/repositories/categories/categories.repository';
+import { TransactionsService } from '../src/services/transactions/transactions.service';
+import { TransactionsRepository } from '../src/repositories/transactions/transactions.repository';
 import { SupabaseService } from '../src/db/supabase.service';
 describe('Money Hub Services (Unit)', () => {
   let categoriesService: CategoriesService;

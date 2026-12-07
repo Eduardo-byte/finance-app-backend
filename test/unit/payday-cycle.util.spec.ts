@@ -4,7 +4,7 @@ import {
   computeNextExpectedIncomeDate,
   getUkBankHolidays,
   parseUtcDate,
-} from 'src/utils/payday-cycle.util';
+} from 'src/utils/common/payday-cycle.util';
 
 describe('PaydayCycleUtil — UK Weekend & Bank-Holiday-Aware Payday Cycles (Milestone 4.1 / Rule F9)', () => {
   describe('England & Wales UK Bank Holidays', () => {

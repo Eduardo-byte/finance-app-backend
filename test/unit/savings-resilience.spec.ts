@@ -2,18 +2,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { DebtsRepository } from 'src/repositories/debts.repository';
-import { SavingsRepository } from 'src/repositories/savings.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { SavingsService } from 'src/services/savings.service';
-import { TransactionsService } from 'src/services/transactions.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
+import { SavingsRepository } from 'src/repositories/savings/savings.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { SavingsService } from 'src/services/savings/savings.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
 import {
   calculateSavingsResilience,
   VALID_SAVING_CONTRIBUTION_REASONS,
   VALID_SAVING_GOAL_TYPES,
-} from 'src/utils/savings-resilience.util';
+} from 'src/utils/savings/savings-resilience.util';
 
 describe('Phase 7 Milestone 7.1 — Savings & Emergency Fund Resilience (SavingsModule v2)', () => {
   describe('SQL migration integrity (20261203191500_savings_resilience_and_contributions.sql)', () => {

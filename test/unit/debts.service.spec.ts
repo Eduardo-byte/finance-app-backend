@@ -1,16 +1,16 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { DebtsRepository } from 'src/repositories/debts.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { DebtsService } from 'src/services/debts.service';
-import { TransactionsService } from 'src/services/transactions.service';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { DebtsService } from 'src/services/debts/debts.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
 import {
   calculateDebtMetrics,
   calculateDebtPortfolioSummary,
   calculateUpcomingDebtPaymentsBeforePaydayMinor,
   DebtCalculationInput,
   materializeDebtEventsInRange,
-} from 'src/utils/debt-calculations.util';
+} from 'src/utils/debts/debt-calculations.util';
 
 describe('Phase 6 Milestone 6.2 — DebtsModule Calculations, Payoff Milestones & Repayment Recording', () => {
   describe('calculateDebtMetrics (0% promo cliffs & amortization)', () => {

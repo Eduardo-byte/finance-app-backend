@@ -2747,3 +2747,380 @@ npx tsc --noEmit && npm test && npm run lint
 ### Notes / Limitations
 
 - Next roadmap milestone is **Phase 9, Milestone 9.2**: Configurable Calm `AlertsModule` (`alert_preferences` & `financial_alerts` migration + deterministic `90/60/30/7`-day promo & cash-flow alert engine — completes all of Phase 9).
+
+
+
+---
+
+## 2026-12-07 — Reorganize Backend & Frontend Into Option A Domain Subfolders + Dedicated `src/ai/` Main Folder
+
+### What Was Changed
+
+- **Backend (`finance-app-backend/src/`) — 115 files reorganized with zero runtime/API behavior changes:**
+  - **Dedicated `src/ai/` main folder** isolating 100% of backend AI logic:
+    - `src/ai/controllers/ai-chat.controller.ts`
+    - `src/ai/services/{ai.service.ts, ai-chat.service.ts, action-router.service.ts, tool-registry.service.ts}`
+    - `src/ai/providers/{gemini-provider.service.ts, ollama-provider.service.ts, openai-provider.service.ts}`
+    - `src/ai/repositories/ai-chat.repository.ts`
+    - `src/ai/core/{actions.ts, models.ts, prompts.ts, types.ts}`
+    - `src/ai/module/{ai.module.ts, ai-chat.module.ts}`
+  - **Option A (`ed-project-backend`) one-subfolder-per-domain convention** across all remaining backend layers:
+    - `src/controllers/<domain>/<domain>.controller.ts` (22 domain subfolders)
+    - `src/services/<domain>/<domain>.service.ts` (22 domain subfolders, including `dashboard/` and `dashboard-summary/`)
+    - `src/repositories/<domain>/<domain>.repository.ts` (17 domain subfolders)
+    - `src/module/<domain>/<domain>.module.ts` (21 domain subfolders, including `supabase/`)
+    - `src/mappers/user/user.mapper.ts`, `src/exceptions/user/user.exception.ts`, `src/models/user.dto.ts`
+    - `src/utils/{accounts, analytics, budgets, calendar, common, dashboard, debts, forecast, savings, statement-parsers, transactions}/...`
+  - Updated all imports across `src/`, `test/unit/`, `test/scripts/`, and `test/*.e2e-spec.ts`, removed legacy `src/services/ai/`, and preserved `src/main.ts` / `src/app.module.ts` so `nest build` still emits `dist/main.js` identically for Render.
+  - Updated `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md` to document the canonical Option A + `src/ai/` layout.
+- **Frontend (`finance-app/src/`) — 29 files reorganized with zero runtime/UI behavior changes:**
+  - Created matching dedicated `src/ai/` main folder (`components/`, `screens/`, `services/`, `types/`), domain-grouped `src/screens/<area>/` and `src/services/<domain>/`, and kept `src/components/ui/` strictly for pure design-system primitives.
+
+### Why It Was Changed
+
+- Aligns `finance-app-backend` with the scalable one-subfolder-per-domain structure (`ed-project-backend` Option A) while isolating all existing and upcoming Phase 12–13 Local-First AI code inside a single `src/ai/` main folder on both backend and frontend.
+
+### How It Works
+
+- Pure structural file move and TypeScript import rewrite — zero database migrations, zero endpoint URL changes, zero JSON contract changes, and zero native mobile config changes (`App.tsx`, `app.config.js`, `app.json`, and `assets/` untouched).
+
+### Files Created
+
+- New Option A domain subfolders across `finance-app-backend/src/{ai, controllers, services, repositories, module, mappers, exceptions, utils}/` and `finance-app/src/{ai, screens, services}/`.
+
+### Files Modified
+
+- Rewrote relative/root imports across `finance-app-backend/{src, test}/` and `finance-app/{App.tsx, src}/`.
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Updated import paths across all 34 backend unit test suites (`test/unit/*.spec.ts`), `test/scripts/`, and `test/app.e2e-spec.ts` as well as frontend Jest specs (`src/tests/*.spec.ts`).
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus live built dist/main.js boot smoke check on port 3979 against Supabase Cloud
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **34/34 suites, 244/244 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors** (`dist/main.js` emitted cleanly).
+- Live Supabase Cloud boot smoke check (`PORT=3979`): **PASS** (`GET /` HTTP `200`, `GET /health` HTTP `200` `database: 'connected'`, plus authenticated `/dashboard/summary`, `/analytics`, and `/forecast` HTTP `200`).
+- Frontend: `npx tsc --noEmit` **0 errors**, Jest **8/8 suites (29/29 tests passed)**, `expo lint` **0 errors** (5 pre-existing warnings).
+
+### Frontend Impact
+
+- Zero UX or visual regressions; Metro resolves all reorganized frontend imports cleanly (`npx expo start -c` recommended once to flush Metro's file-path cache after moving files).
+
+### How to Test This in the Frontend
+
+1. Restart the NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) and confirm it boots with zero module-not-found errors.
+2. Start Expo with a cleared Metro cache (`cd /Users/eduardobrito/Desktop/finance-app && npx expo start -c`) so Metro indexes the new `src/ai/`, `src/screens/<area>/`, and `src/services/<domain>/` file paths cleanly.
+3. Open **Cadence** on your Android phone or emulator, sign in (if prompted), and verify all 5 bottom tabs load cleanly with live data and zero red-screen import errors:
+   - **Dashboard**: balances, Safe-to-Spend, payday countdown, and Couple Ledger load normally; pull-to-refresh works cleanly.
+   - **Money Hub**: tap through **Accounts**, **Budgets**, **Bills**, **Categories**, and **Savings** segments and confirm each tab renders cleanly.
+   - **Transactions**: verify the transaction ledger loads, tap **+** to open `TransactionForm`, and confirm accounts/categories populate.
+   - **Analytics**: switch between **Combined**, **My Share**, and **Household** and confirm charts render cleanly.
+   - **Settings**: confirm profile preferences and theme switcher load cleanly.
+4. **Verify Dedicated `src/ai/` Flow**: tap the **AI Assistant** button/floating icon (from header or floating CTA) to open `AppAiChatModal` / `AiChatScreen`, send a quick prompt (e.g., `"What is my balance?"`), and confirm the AI modal, draft cards, and backend `src/ai/` pipeline respond normally.
+
+### Notes / Limitations
+
+- All future backend modules (starting with **Phase 9, Milestone 9.2 `AlertsModule`**) will be created directly inside this canonical Option A layout, and all Phase 12–13 Local-First AI work will live inside `src/ai/` in both repos.
+
+
+
+---
+
+## 2026-12-07 — Bulletproof DTOs & Pure Mappers (Batch 1 of 3: Global `ValidationPipe` + 9 Core Domains)
+
+### What Was Changed
+
+- **Validation Foundation:**
+  - Installed `class-validator` (`^0.15.1`) and `class-transformer` (`^0.5.1`) in `/Users/eduardobrito/Desktop/finance-app-backend/package.json`.
+  - Enabled global `ValidationPipe({ whitelist: true, transform: true })` in `/Users/eduardobrito/Desktop/finance-app-backend/src/main.ts` so every DTO-typed endpoint validates input types at runtime and strips unexpected/injected fields before hitting services or Supabase.
+- **9 Core Domain DTOs (`src/models/*.dto.ts`) & Pure Mappers (`src/mappers/<domain>/<domain>.mapper.ts`):**
+  1. **`auth`**: `auth.dto.ts` (`LoginDto`, `SignUpDto`, `UpdatePasswordDto`, `RefreshTokenDto`) + `mappers/auth/auth.mapper.ts` (`AuthMapper`), wired into `AuthController`, `AuthService`, and `AuthModule`.
+  2. **`user`**: Upgraded `user.dto.ts` (`UpdateUserProfileDto`, `UserProfileResponseDto`) + `mappers/user/user.mapper.ts` (`UserMapper.toProfileResponse`, `toUpdatePersistence`), wired into `UserController`, `UserService`, `UserRepository`, and `UserModule`.
+  3. **`household`**: `household.dto.ts` (`InvitePartnerDto`, `InviteActionDto`, `JointTopUpQueryDto`) + `mappers/household/household.mapper.ts` (`HouseholdMapper` extracting partner, invite, joint account, and recurring bill mapping out of `HouseholdService`), wired into `HouseholdController`, `HouseholdService`, and `HouseholdModule`.
+  4. **`accounts`**: `accounts.dto.ts` (`CreateAccountDto`, `UpdateAccountDto`, `AccountResponseDto`) + `mappers/accounts/accounts.mapper.ts` (`AccountsMapper` strictly whitelisting DB columns and stripping `id`/`user_id`/`balance_minor` on writes while preserving live APK `PUT /accounts` body `id`), wired into `AccountsController`, `AccountsService`, and `AccountsModule`.
+  5. **`account-types`**: `account-types.dto.ts` + `mappers/account-types/account-types.mapper.ts`, wired into `AccountTypesController`, `AccountTypesService`, and `AccountTypesModule`.
+  6. **`categories`**: `categories.dto.ts` + `mappers/categories/categories.mapper.ts`, wired into `CategoriesController`, `CategoriesService`, and `CategoriesModule`.
+  7. **`expense-natures`**: `expense-natures.dto.ts` + `mappers/expense-natures/expense-natures.mapper.ts`, wired into `ExpenseNaturesController`, `ExpenseNaturesService`, and `ExpenseNaturesModule`.
+  8. **`health`**: `health.dto.ts` + `mappers/health/health.mapper.ts`, wired into `HealthService` and `HealthModule`.
+  9. **`database`**: `database.dto.ts` (`DatabaseQueryDto`, `DatabaseOrderDto` supporting exact frontend `supabase.ts` defaults including `limit: 0` & `order: null`) + `mappers/database/database.mapper.ts`, wired into `DatabaseController` and `AppModule`.
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch1.spec.ts` (11 comprehensive `ValidationPipe` + Mapper tests) and updated `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Eliminates raw `Record<string, unknown>` request bodies on core auth, profile, household, account, reference, and query routes; protects against mass-assignment attacks (`user_id`, `balance_minor`, `id`); isolates DB↔API shaping into pure domain mappers; and keeps 100% backwards compatibility with the live **Cadence** mobile app.
+
+### How It Works
+
+- Incoming HTTP payloads on Batch 1 routes pass through NestJS's global `ValidationPipe({ whitelist: true, transform: true })`, returning clean HTTP `400` responses on malformed inputs and stripping unknown keys. Services pass validated DTOs through their domain `*Mapper` (`toCreatePersistence` / `toUpdatePersistence`) before repository writes and shape responses via `toResponse` / `toListResponse`.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/auth.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/household.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/accounts.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/account-types.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/categories.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/expense-natures.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/health.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/database.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/auth/auth.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/household/household.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/accounts/accounts.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/account-types/account-types.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/categories/categories.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/expense-natures/expense-natures.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/health/health.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/database/database.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch1.spec.ts`
+
+### Files Modified
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/package.json`, `package-lock.json`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/main.ts`, `src/app.module.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/user.dto.ts`, `src/mappers/user/user.mapper.ts`
+- Controllers, Services, and Modules for `auth`, `user`, `household`, `accounts`, `account-types`, `categories`, `expense-natures`, `health`, and `database`.
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/dto-mappers-batch1.spec.ts` covering real `ValidationPipe({ whitelist: true, transform: true })` enforcement, HTTP `400` rejections, mass-assignment key stripping, exact `supabase.ts` `/db/query` default payload support, and pure Mapper transformations across all 9 Batch 1 domains.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 7 live HTTP & ValidationPipe smoke checks on dist/main.js (PORT=3978) against Supabase Cloud
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **35/35 suites, 255/255 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP & `ValidationPipe` smoke checks (`PORT=3978`): **7/7 PASS** (`400` on invalid `/auth/login`, `PUT /user/profile`, `POST /accounts`, `POST /db/query`; `200`/`201` on real login, `/health`, `/user/profile`, `/household`, `/accounts`, `/categories`, `/account-types`, `/expense-natures`, and default `/db/query`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors**.
+
+### Frontend Impact
+
+- Zero breaking changes to the live **Cadence** mobile app; existing JSON contracts and `PUT` body `id` flows are preserved identically while malformed payloads now return clear HTTP `400` validation messages.
+
+### How to Test This in the Frontend
+
+1. Restart the NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) so it boots with the new global `ValidationPipe` and Batch 1 DTOs/Mappers.
+2. Open **Cadence** in Expo Go on your emulator (**Pixel_10_Pro**) or phone:
+   - **Test Auth DTO Validation:** Sign out from **Settings**, try submitting an invalid email format (e.g. `notanemail`) on **Login**, and confirm the app surfaces a clean error alert (HTTP `400` from `LoginDto`) without crashing. Then sign back in with your real email/password and confirm login succeeds normally.
+   - **Test Settings & Profile DTO (`PUT /user/profile`):** Open **Settings**, verify your **Payday Day**, **Minimum Safe Buffer**, and **Linked Partner** (`profile_shares` via `/db/query`) all load cleanly, update **Minimum Safe Buffer** and tap **Save**, confirm it saves cleanly, then restore your preferred value.
+   - **Test Accounts & Reference CRUD (`accounts`, `categories`, `account-types`, `expense-natures`):** Open **Money Hub → Accounts**, tap an account, update its name slightly and save (verifying `UpdateAccountDto` accepts `body.id` cleanly), then revert it. Open **Money Hub → Categories** and verify **Categories**, **Natures**, and **Account Types** all load, create, and delete cleanly.
+   - **Verify Zero Regressions:** Pull-to-refresh **Dashboard**, **Transactions**, and **Analytics** to confirm everything remains fast and error-free.
+
+### Notes / Limitations
+
+- Next queued hardening task: **DTOs & Mappers — Batch 2 of 3** (`transactions` + `recurring`, `budgets`, `temporary-budgets`, `savings`, `settlements`, `income-sources`, and `calendar`).
+
+
+
+---
+
+## 2026-12-07 — Bulletproof DTOs & Pure Mappers (Batch 2 of 3: 7 Core Ledger & Planning Domains)
+
+### What Was Changed
+
+- Added strict runtime-validated `class-validator` / `class-transformer` DTOs (`src/models/*.dto.ts`) importing single-source-of-truth enums from `src/utils/`, and pure domain Mappers (`src/mappers/<domain>/<domain>.mapper.ts`) across all **7 core ledger & planning domains**, wired through Controllers, Services, and Modules:
+  1. **`transactions`** (+ `recurring` & `recurring/:id/pay`): `models/transactions.dto.ts` (`AllocationInputDto`, `TransactionsQueryDto`, `CreateTransactionDto`, `UpdateTransactionDto`, `CreateRecurringDto`, `UpdateRecurringDto`, `PayRecurringDto`) + `mappers/transactions/transactions.mapper.ts` (`TransactionsMapper` centralizing persistence column whitelists for both transactions and recurring bills, catching/stripping non-existent columns such as `name` vs `note`).
+  2. **`budgets`**: `models/budgets.dto.ts` (`BudgetsQueryDto`, `CreateBudgetDto`, `UpdateBudgetDto`, `DeleteBudgetDto`) + `mappers/budgets/budgets.mapper.ts` (`BudgetsMapper`).
+  3. **`temporary-budgets`**: `models/temporary-budgets.dto.ts` (`TemporaryBudgetItemDto`, `CreateTemporaryBudgetDto`, `UpdateTemporaryBudgetDto`) + `mappers/temporary-budgets/temporary-budgets.mapper.ts` (`TemporaryBudgetsMapper` extracting `toItemResponse` / `toPlanResponse` out of `TemporaryBudgetsService`).
+  4. **`savings`** (+ `contribute`, `withdraw`, `resilience`): `models/savings.dto.ts` (`SavingsResilienceQueryDto`, `CreateSavingGoalDto`, `UpdateSavingGoalDto`, `ContributeSavingDto`, `WithdrawSavingDto`) + `mappers/savings/savings.mapper.ts` (`SavingsMapper` safely stripping `...selectedGoal` metadata like `user_id`/`created_at` from live APK quick-contribute updates and extracting contribution formatting out of `SavingsService`).
+  5. **`settlements`**: `models/settlements.dto.ts` (`CreateSettlementDto`) + `mappers/settlements/settlements.mapper.ts` (`SettlementsMapper` extracting `formatSettlement` out of `SettlementsService`).
+  6. **`income-sources`** (+ `cycle`): `models/income-sources.dto.ts` (`IncomeSourcesQueryDto`, `CyclePreviewQueryDto`, `CreateIncomeSourceDto`, `UpdateIncomeSourceDto`) + `mappers/income-sources/income-sources.mapper.ts` (`IncomeSourcesMapper` extracting `formatIncomeSource` out of `IncomeSourcesService`).
+  7. **`calendar`** (+ `events`, `projection`, `reconcile`): `models/calendar.dto.ts` (`CalendarEventsQueryDto`, `CalendarProjectionQueryDto`, `CreatePlannedEventDto`, `UpdatePlannedEventDto`, `ReconcileCalendarEventDto`) + `mappers/calendar/calendar.mapper.ts` (`CalendarMapper` extracting stored & virtual event mapping out of `CalendarService`).
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch2.spec.ts` (8 comprehensive `ValidationPipe` + Mapper tests), fixed legacy recurring mock column `name` → `note` in `test/unit/transactions.service.spec.ts`, and updated `DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Eliminates remaining raw `Record<string, unknown>` write bodies across transactions, recurring bills, budgets, and savings; protects every ledger/planning route against malformed inputs and mass assignment; extracts inline formatting into pure domain Mappers; and preserves 100% backwards compatibility with the live **Cadence** mobile app.
+
+### How It Works
+
+- Global `ValidationPipe({ whitelist: true, transform: true })` validates nested DTOs (`allocations[]`, `items[]`), query params, and write payloads at the HTTP boundary while silently stripping client-spread metadata (`user_id`, `created_at`) before domain Mappers build strictly whitelisted DB payloads and clean API responses.
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/transactions.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/budgets.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/temporary-budgets.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/savings.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/settlements.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/income-sources.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/calendar.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/transactions/transactions.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/budgets/budgets.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/temporary-budgets/temporary-budgets.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/savings/savings.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/settlements/settlements.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/income-sources/income-sources.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/calendar/calendar.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch2.spec.ts`
+
+### Files Modified
+
+- Controllers, Services, and Modules for `transactions`, `budgets`, `temporary-budgets`, `savings`, `settlements`, `income-sources`, and `calendar`.
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/transactions.service.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/dto-mappers-batch2.spec.ts` exercising NestJS `ValidationPipe({ whitelist: true, transform: true })` and pure Mappers across all 7 Batch 2 domains (including exact `TransactionForm`, `BillsTab`, `BudgetsTab`, and `SavingsTab` `...selectedGoal` payloads).
+- Updated `test/unit/transactions.service.spec.ts` recurring bill test to pass real DB column `note` instead of non-existent `name`.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 19 live HTTP & ValidationPipe smoke checks on dist/main.js (PORT=3977) against Supabase Cloud
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **36/36 suites, 263/263 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP & `ValidationPipe` smoke checks (`PORT=3977`): **19/19 PASS** (all 11 Batch 2 `GET` routes HTTP `200`, all 8 malformed Batch 2 `POST` payloads rejected with HTTP `400`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors**.
+
+### Frontend Impact
+
+- Zero breaking changes; all existing mobile transactions, recurring bills, budgets, and savings quick-contribute (`...selectedGoal`) flows work identically with stricter runtime backend validation.
+
+### How to Test This in the Frontend
+
+1. Restart your NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) so it loads all Batch 2 DTOs and Mappers.
+2. Open **Cadence** on your **Pixel_10_Pro** emulator or phone:
+   - **Transactions CRUD (`POST`/`PUT`/`DELETE /transactions`):** Open **Transactions** → tap **+** → add a small temporary `£1.00` expense, confirm it appears and updates the account balance, tap it to edit its note and save, then delete it and confirm the balance restores.
+   - **Recurring Bills (`POST`/`DELETE /transactions/recurring`):** Open **Money Hub → Bills** → add a temporary recurring bill (e.g., `Test Sub`, `£5.00`), confirm it saves cleanly, then delete it.
+   - **Budgets (`POST`/`PUT`/`DELETE /budgets`):** Open **Money Hub → Budgets** → adjust an existing budget limit (or create + delete a test budget) and confirm it saves cleanly without any `400` error.
+   - **Savings Quick-Contribute (`PUT /savings` with `...selectedGoal`):** Open **Money Hub → Savings** → confirm existing saving pots load cleanly; create a temporary pot, tap **Add** (quick-contribute) to verify the `...selectedGoal` update passes `UpdateSavingGoalDto` cleanly, then delete the temporary pot.
+
+### Notes / Limitations
+
+- Next queued hardening task: **DTOs & Mappers — Batch 3 of 3** (`debts`, `forecast`, `scenarios`, `imports`, `dashboard`, `analytics`, and `src/ai/`) — the final batch before resuming **Phase 9, Milestone 9.2 (`AlertsModule`)**!
+
+
+
+---
+
+## 2026-12-07 — Bulletproof DTOs & Pure Mappers (Batch 3 of 3 — 100% Coverage Across All 23 Backend Domains)
+
+### What Was Changed
+
+- Completed runtime-validated `class-validator` / `class-transformer` DTOs and pure domain Mappers across the remaining **7 backend domains** (achieving **23/23 = 100%** DTO & Mapper coverage across the entire NestJS backend, including dedicated `src/ai/` isolation):
+  1. **`debts`**: `models/debts.dto.ts` (`DebtsListQueryDto`, `DebtsSummaryQueryDto`, `CreateDebtDto`, `UpdateDebtDto`, `RecordDebtPaymentDto`, `MarkDebtPaidDto`, `SimulateBalanceTransferDto`) + `mappers/debts/debts.mapper.ts` (`DebtsMapper` extracting `toDebtResponse` and `toPaymentResponse` out of `DebtsService`).
+  2. **`forecast`**: `models/forecast.dto.ts` (`ForecastQueryDto`) + `mappers/forecast/forecast.mapper.ts` (`ForecastMapper` extracting budget normalization out of `ForecastService`).
+  3. **`scenarios`**: `models/scenarios.dto.ts` (`ScenariosListQueryDto`, `CreateScenarioDto`, `UpdateScenarioDto`, `SimulateScenarioDto`, `ConvertScenarioDto`) + `mappers/scenarios/scenarios.mapper.ts` (`ScenariosMapper`).
+  4. **`imports`**: `models/imports.dto.ts` (`ListImportsQueryDto`, `ParseStatementImportDto`, `UpdateImportRowDto`, `ConfirmImportDto`) + `mappers/imports/imports.mapper.ts` (`ImportsMapper`).
+  5. **`dashboard`**: `models/dashboard.dto.ts` (`DashboardStatsQueryDto`, `DashboardSummaryQueryDto`) + `mappers/dashboard/dashboard.mapper.ts` (`DashboardMapper` centralizing query normalization & response mapping).
+  6. **`analytics`**: `models/analytics.dto.ts` (`AnalyticsQueryDto`) + `mappers/analytics/analytics.mapper.ts` (`AnalyticsMapper` extracting budget mapping out of `AnalyticsService`).
+  7. **`src/ai/`**: `src/ai/models/ai-chat.dto.ts` (`ChatMessageDto`, `AiChatRequestDto`, `ConfirmActionDraftDto` preserving 100% of live `TransactionDraftCard` and `AccountDraftCard` fields) + `src/ai/mappers/ai-chat.mapper.ts` (`AiChatMapper` extracting `toSystemContext` and `toChatResponse` out of `AiChatService`).
+- Added `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch3.spec.ts` (7 comprehensive `ValidationPipe` + Mapper tests), updated `test/unit/safe-to-spend-acceptance.spec.ts` to call `DashboardController.getDashboardSummary` with `DashboardSummaryQueryDto`, and updated `DOCS/backend_architecture.md`.
+
+### Why It Was Changed
+
+- Completes 100% Option 2 hardening across all 23 backend domains so every HTTP boundary validates types/enums at runtime via NestJS's global `ValidationPipe({ whitelist: true, transform: true })`, every service delegates DB↔API shaping to a pure domain Mapper, and `src/ai/` remains cleanly self-contained before resuming `DOCS/PRD.md`.
+
+### How It Works
+
+- Every controller route across the entire backend now accepts typed `class-validator` DTOs validated automatically at runtime with single-source-of-truth enums imported from `src/utils/`. All 23 domain Mappers are registered via NestJS DI (with `@Optional()` fallback defaults preserving clean unit testability).
+
+### Files Created
+
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/debts.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/forecast.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/scenarios.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/imports.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/dashboard.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/models/analytics.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/models/ai-chat.dto.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/debts/debts.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/forecast/forecast.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/scenarios/scenarios.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/imports/imports.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/dashboard/dashboard.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/mappers/analytics/analytics.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/src/ai/mappers/ai-chat.mapper.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/dto-mappers-batch3.spec.ts`
+
+### Files Modified
+
+- Controllers, Services, and Modules for `debts`, `forecast`, `scenarios`, `imports`, `dashboard`, `analytics`, and `src/ai/`.
+- `/Users/eduardobrito/Desktop/finance-app-backend/test/unit/safe-to-spend-acceptance.spec.ts`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend_architecture.md`
+- `/Users/eduardobrito/Desktop/finance-app-backend/DOCS/backend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/frontend-completed-tasks.md`
+- `/Users/eduardobrito/Desktop/finance-app/DOCS/completed-tasks.md`
+
+### Tests Added or Updated
+
+- Added `test/unit/dto-mappers-batch3.spec.ts` exercising real NestJS `ValidationPipe` and pure Mappers across all 7 Batch 3 domains (including live `TransactionDraftCard` and `AccountDraftCard` `/ai/confirm-action` payloads).
+- Updated `DashboardController` direct-call assertions in `test/unit/safe-to-spend-acceptance.spec.ts` to pass `DashboardSummaryQueryDto`.
+
+### Tests Run
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+npm test && TZ=Europe/London npm test && npm run lint && npm run build
+# Plus 15 live HTTP & ValidationPipe smoke checks on dist/main.js (PORT=3976) against Supabase Cloud
+
+cd /Users/eduardobrito/Desktop/finance-app
+npx tsc --noEmit && npm test && npm run lint
+```
+
+### Verification Result
+
+- Backend Jest: **37/37 suites, 270/270 tests passed** (default TZ & `TZ=Europe/London`).
+- Backend ESLint: **0 errors, 0 warnings**; `nest build`: **0 errors**.
+- Live Supabase Cloud HTTP & `ValidationPipe` smoke checks (`PORT=3976`): **15/15 PASS** (all 8 Batch 3 `GET` routes HTTP `200`; all 7 malformed Batch 3 requests rejected with HTTP `400`, including empty `/ai/chat` `message`, `/forecast?months=99`, `/dashboard/summary?view=bogus`, `/analytics?filter=bogus`, bad `/debts`, `/scenarios`, `/imports/parse`).
+- Frontend regression: `npx tsc --noEmit` **0 errors**, Jest **9/9 suites (30/30 tests passed)**, `expo lint` **0 errors**.
+
+### Frontend Impact
+
+- Zero breaking changes; **Dashboard**, **Analytics**, and **AI Assistant** (chat + draft confirmation cards) continue operating identically with full runtime DTO validation and clean mapper boundaries on the backend.
+
+### How to Test This in the Frontend
+
+1. Restart your NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) so all 23 hardened domains boot with the new DTOs and Mappers.
+2. Open **Cadence** on your **Pixel_10_Pro** emulator or phone:
+   - **Dashboard (`GET /dashboard/summary` & `/dashboard/stats`):** Pull-to-refresh **Dashboard** and verify balances, Safe-to-Spend, payday countdown, and Couple Ledger load cleanly with zero error banners.
+   - **Analytics (`GET /analytics`):** Open **Analytics**, switch between **Combined**, **My Share**, and **Household**, switch between **Category** and **Nature**, and browse months — confirm every chart and total updates smoothly.
+   - **AI Assistant (`POST /ai/chat` & `POST /ai/confirm-action` inside `src/ai/`):** Open the **AI Assistant** modal/screen, ask `"What is my balance?"` (verify clean AI reply powered by `AiChatRequestDto` + `AiChatMapper`), and optionally test `"Add a £1 coffee expense"` to confirm `TransactionDraftCard` renders and confirms/cancels cleanly.
+
+### Notes / Limitations
+
+- All 23 backend domains now follow Option A folder layout + dedicated `src/ai/` + full `class-validator` DTOs + pure domain Mappers!
+- Ready to resume **`DOCS/PRD.md`** at **Phase 9, Milestone 9.2 (`AlertsModule`)** built with full DTOs & Mappers from day one.

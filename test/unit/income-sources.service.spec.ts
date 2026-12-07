@@ -2,10 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { IncomeSourcesService } from 'src/services/income-sources.service';
-import { UserService } from 'src/services/user.service';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { IncomeSourcesService } from 'src/services/income-sources/income-sources.service';
+import { UserService } from 'src/services/user/user.service';
 
 describe('IncomeSourcesService, Profile Preferences & Migration (Milestone 4.1)', () => {
   const EDUARDO_ID = 'eduardo-uuid';

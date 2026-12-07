@@ -1,12 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AnalyticsService } from 'src/services/analytics.service';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AnalyticsService } from 'src/services/analytics/analytics.service';
 import {
   AnalyticsV2Input,
   calculateAnalyticsV2,
-} from 'src/utils/analytics-v2.util';
+} from 'src/utils/analytics/analytics-v2.util';
 
 const USER_ID = 'user-eduardo';
 

@@ -1,31 +1,32 @@
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { SupabaseModule } from 'src/module/supabase.module';
+import { SupabaseModule } from 'src/module/supabase/supabase.module';
 import { AuthModule } from 'src/auth/auth.module';
-import { UserModule } from './module/user.module';
-import { AccountsModule } from './module/accounts.module';
-import { TransactionsModule } from './module/transactions.module';
-import { CategoriesModule } from './module/categories.module';
-import { BudgetsModule } from './module/budgets.module';
-import { AnalyticsModule } from './module/analytics.module';
-import { AiModule } from './module/ai.module';
-import { DashboardModule } from './module/dashboard.module';
-import { AiChatModule } from './module/ai-chat.module';
-import { SavingsModule } from './module/savings.module';
-import { ExpenseNaturesModule } from './module/expense-natures.module';
-import { AccountTypesModule } from './module/account-types.module';
-import { HealthModule } from './module/health.module';
-import { HouseholdModule } from './module/household.module';
-import { SettlementsModule } from './module/settlements.module';
-import { IncomeSourcesModule } from './module/income-sources.module';
-import { TemporaryBudgetsModule } from './module/temporary-budgets.module';
-import { CalendarModule } from './module/calendar.module';
-import { DebtsModule } from './module/debts.module';
-import { ForecastModule } from './module/forecast.module';
-import { ScenariosModule } from './module/scenarios.module';
-import { ImportsModule } from './module/imports.module';
+import { UserModule } from './module/user/user.module';
+import { AccountsModule } from './module/accounts/accounts.module';
+import { TransactionsModule } from './module/transactions/transactions.module';
+import { CategoriesModule } from './module/categories/categories.module';
+import { BudgetsModule } from './module/budgets/budgets.module';
+import { AnalyticsModule } from './module/analytics/analytics.module';
+import { AiModule } from './ai/module/ai.module';
+import { DashboardModule } from './module/dashboard/dashboard.module';
+import { AiChatModule } from './ai/module/ai-chat.module';
+import { SavingsModule } from './module/savings/savings.module';
+import { ExpenseNaturesModule } from './module/expense-natures/expense-natures.module';
+import { AccountTypesModule } from './module/account-types/account-types.module';
+import { HealthModule } from './module/health/health.module';
+import { HouseholdModule } from './module/household/household.module';
+import { SettlementsModule } from './module/settlements/settlements.module';
+import { IncomeSourcesModule } from './module/income-sources/income-sources.module';
+import { TemporaryBudgetsModule } from './module/temporary-budgets/temporary-budgets.module';
+import { CalendarModule } from './module/calendar/calendar.module';
+import { DebtsModule } from './module/debts/debts.module';
+import { ForecastModule } from './module/forecast/forecast.module';
+import { ScenariosModule } from './module/scenarios/scenarios.module';
+import { ImportsModule } from './module/imports/imports.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
-import { DatabaseController } from './controllers/database.controller';
+import { DatabaseController } from './controllers/database/database.controller';
+import { DatabaseMapper } from './mappers/database/database.mapper';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { DatabaseController } from './controllers/database.controller';
     AccountTypesModule,
   ],
   controllers: [DatabaseController],
+  providers: [DatabaseMapper],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

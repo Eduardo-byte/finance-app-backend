@@ -1,11 +1,11 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { HealthController } from 'src/controllers/health.controller';
-import { HealthRepository } from 'src/repositories/health.repository';
+import { HealthController } from 'src/controllers/health/health.controller';
+import { HealthRepository } from 'src/repositories/health/health.repository';
 import {
   DEFAULT_DB_PING_INTERVAL_MS,
   HealthService,
-} from 'src/services/health.service';
+} from 'src/services/health/health.service';
 
 describe('HealthModule (HealthService, HealthRepository, HealthController)', () => {
   const originalEnv = process.env;

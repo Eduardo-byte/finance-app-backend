@@ -1,0 +1,151 @@
+import { Injectable } from '@nestjs/common';
+import { AI_MODELS } from '../core/models';
+
+interface OpenAiResponse {
+  choices?: Array<{
+    message?: {
+      content?: string;
+    };
+  }>;
+}
+
+@Injectable()
+export class OpenAiProviderService {
+  private getOpenAIConfig() {
+    return {
+      apiKey: process.env.OPENAI_API_KEY,
+      model: process.env.OPENAI_MODEL || AI_MODELS.openai.defaultModel,
+    };
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    options: RequestInit,
+    timeoutMs = 10000,
+  ) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        ...options,
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      return response;
+    } catch (err) {
+      clearTimeout(timeoutId);
+      throw err;
+    }
+  }
+
+  async getCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    model?: string,
+  ): Promise<string> {
+    const openai = this.getOpenAIConfig();
+    const activeModel = model && model !== 'default' ? model : openai.model;
+
+    if (!openai.apiKey) {
+      throw new Error('OpenAI API key is missing');
+    }
+
+    console.log(
+      `[OpenAIProvider] Attempting completion with model "${activeModel}"...`,
+    );
+    const url = 'https://api.openai.com/v1/chat/completions';
+
+    const response = await this.fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openai.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          response_format: { type: 'json_object' },
+        }),
+      },
+      10000,
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `OpenAI API returned status ${response.status}: ${await response.text()}`,
+      );
+    }
+
+    const resJson = (await response.json()) as OpenAiResponse;
+    const text = resJson.choices?.[0]?.message?.content?.trim();
+    if (text) {
+      return text;
+    }
+
+    throw new Error('OpenAI API returned empty response');
+  }
+
+  async getChatCompletion(
+    systemPrompt: string,
+    history: { role: string; content: string }[],
+    message: string,
+    model?: string,
+  ): Promise<string> {
+    const openai = this.getOpenAIConfig();
+    const activeModel = model && model !== 'default' ? model : openai.model;
+
+    if (!openai.apiKey) {
+      throw new Error('OpenAI API key is missing');
+    }
+
+    console.log(
+      `[OpenAIProvider] Attempting chat with model "${activeModel}"...`,
+    );
+    const url = 'https://api.openai.com/v1/chat/completions';
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...history.map((msg) => ({
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: msg.content,
+      })),
+      { role: 'user', content: message },
+    ];
+
+    const response = await this.fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openai.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: messages,
+          response_format: { type: 'json_object' },
+        }),
+      },
+      10000,
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `OpenAI API returned status ${response.status}: ${await response.text()}`,
+      );
+    }
+
+    const resJson = (await response.json()) as OpenAiResponse;
+    const text = resJson.choices?.[0]?.message?.content?.trim();
+    if (text) {
+      return text;
+    }
+
+    throw new Error('OpenAI API returned empty chat response');
+  }
+}

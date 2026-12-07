@@ -2,13 +2,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { TemporaryBudgetsRepository } from 'src/repositories/temporary-budgets.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { BudgetsService } from 'src/services/budgets.service';
-import { TemporaryBudgetsService } from 'src/services/temporary-budgets.service';
-import { calculateTemporaryBudgetAffordability } from 'src/utils/temporary-budget.util';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { TemporaryBudgetsRepository } from 'src/repositories/temporary-budgets/temporary-budgets.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { BudgetsService } from 'src/services/budgets/budgets.service';
+import { TemporaryBudgetsService } from 'src/services/temporary-budgets/temporary-budgets.service';
+import { calculateTemporaryBudgetAffordability } from 'src/utils/budgets/temporary-budget.util';
 
 describe('Shared Budgets & Temporary Holiday Budget Overrides (Milestone 4.2 / Section 19 Checks 7-8)', () => {
   const EDUARDO_ID = 'eduardo-uuid';

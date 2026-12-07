@@ -1,4 +1,4 @@
-import { UserService } from '../../src/services/user.service';
+import { UserService } from '../../src/services/user/user.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

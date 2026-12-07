@@ -1,18 +1,18 @@
 import { BadRequestException } from '@nestjs/common';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { CalendarRepository } from 'src/repositories/calendar.repository';
-import { DebtsRepository } from 'src/repositories/debts.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { SavingsRepository } from 'src/repositories/savings.repository';
-import { TemporaryBudgetsRepository } from 'src/repositories/temporary-budgets.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { ForecastService } from 'src/services/forecast.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { CalendarRepository } from 'src/repositories/calendar/calendar.repository';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { SavingsRepository } from 'src/repositories/savings/savings.repository';
+import { TemporaryBudgetsRepository } from 'src/repositories/temporary-budgets/temporary-budgets.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { ForecastService } from 'src/services/forecast/forecast.service';
 import {
   calculateCashflowForecast,
   ForecastInput,
-} from 'src/utils/forecast.util';
+} from 'src/utils/forecast/forecast.util';
 
 const USER_ID = 'user-eduardo';
 const PARTNER_ID = 'user-monica';

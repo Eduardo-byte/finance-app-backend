@@ -1,21 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { HouseholdRepository } from 'src/repositories/household.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AccountsService } from 'src/services/accounts.service';
-import { AiService } from 'src/services/ai.service';
-import { AnalyticsService } from 'src/services/analytics.service';
-import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
-import { HouseholdService } from 'src/services/household.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { HouseholdRepository } from 'src/repositories/household/household.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AccountsService } from 'src/services/accounts/accounts.service';
+import { AiService } from 'src/ai/services/ai.service';
+import { AnalyticsService } from 'src/services/analytics/analytics.service';
+import { DashboardSummaryService } from 'src/services/dashboard-summary/dashboard-summary.service';
+import { HouseholdService } from 'src/services/household/household.service';
 import {
   calculateJointTopUpSplit,
   getAllocatedAccountBalanceMinor,
   isAccountEligibleForSafeToSpend,
   normalizeRecurringToMonthlyMinor,
-} from 'src/utils/account-eligibility.util';
+} from 'src/utils/accounts/account-eligibility.util';
 
 describe('Transfers Exclusion, Non-Spendable Protection & Joint Top-Up Calculator (Milestone 3.3)', () => {
   const EDUARDO_ID = 'eduardo-uuid';

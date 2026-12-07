@@ -1,4 +1,4 @@
-import { BudgetsService } from '../../src/services/budgets.service';
+import { BudgetsService } from '../../src/services/budgets/budgets.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

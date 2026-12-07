@@ -3,21 +3,21 @@ import {
   REDACTED_VALUE,
   redactPayload,
 } from 'src/middleware/request-logger.middleware';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { CalendarRepository } from 'src/repositories/calendar.repository';
-import { CategoriesRepository } from 'src/repositories/categories.repository';
-import { DebtsRepository } from 'src/repositories/debts.repository';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { CalendarRepository } from 'src/repositories/calendar/calendar.repository';
+import { CategoriesRepository } from 'src/repositories/categories/categories.repository';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
 import {
   ImportsRepository,
   StatementImportRecord,
   StatementImportRowRecord,
-} from 'src/repositories/imports.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { CalendarService } from 'src/services/calendar.service';
-import { DebtsService } from 'src/services/debts.service';
-import { ImportsService } from 'src/services/imports.service';
-import { TransactionsService } from 'src/services/transactions.service';
+} from 'src/repositories/imports/imports.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { CalendarService } from 'src/services/calendar/calendar.service';
+import { DebtsService } from 'src/services/debts/debts.service';
+import { ImportsService } from 'src/services/imports/imports.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
 
 const USER_ID = 'user-eduardo';
 

@@ -1,14 +1,14 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SupabaseService } from 'src/db/supabase.service';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { SettlementsRepository } from 'src/repositories/settlements.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AiService } from 'src/services/ai.service';
-import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
-import { SettlementsService } from 'src/services/settlements.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { SettlementsRepository } from 'src/repositories/settlements/settlements.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AiService } from 'src/ai/services/ai.service';
+import { DashboardSummaryService } from 'src/services/dashboard-summary/dashboard-summary.service';
+import { SettlementsService } from 'src/services/settlements/settlements.service';
 
 describe('SettlementsService & Rule F3 Agreed-Responsibility Debt Guard (Milestone 3.2)', () => {
   const EDUARDO_ID = 'eduardo-uuid';

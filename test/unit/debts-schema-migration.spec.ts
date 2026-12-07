@@ -8,7 +8,7 @@ import {
   VALID_DEBT_STATUSES,
   VALID_DEBT_TYPES,
   VALID_REPAYMENT_STRUCTURES,
-} from 'src/utils/debt-schema.util';
+} from 'src/utils/debts/debt-schema.util';
 
 describe('Phase 6 Milestone 6.1 — debts & debt_payments schema migration & helper invariants', () => {
   describe('SQL migration integrity (20261202143000_debts_and_debt_payments.sql)', () => {

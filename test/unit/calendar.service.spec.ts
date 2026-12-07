@@ -1,13 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { CalendarRepository } from 'src/repositories/calendar.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { CalendarService } from 'src/services/calendar.service';
-import { TransactionsService } from 'src/services/transactions.service';
-import { calculateDailyCalendarProjection } from 'src/utils/calendar-projection.util';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { CalendarRepository } from 'src/repositories/calendar/calendar.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { CalendarService } from 'src/services/calendar/calendar.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
+import { calculateDailyCalendarProjection } from 'src/utils/calendar/calendar-projection.util';
 
 describe('Phase 5 Milestone 5.3 — Daily Projected Balance Engine & CalendarService.getProjection', () => {
   describe('calculateDailyCalendarProjection (pure integer-pence UTC math)', () => {

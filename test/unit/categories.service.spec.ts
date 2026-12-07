@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { CategoriesService } from 'src/services/categories.service';
-import { CategoriesRepository } from 'src/repositories/categories.repository';
+import { CategoriesService } from 'src/services/categories/categories.service';
+import { CategoriesRepository } from 'src/repositories/categories/categories.repository';
 
 describe('CategoriesService', () => {
   let service: CategoriesService;

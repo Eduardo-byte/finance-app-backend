@@ -17,53 +17,56 @@ We use a strict **Controller ──► Service ──► Repository** pattern.
 
 ## 📂 2. Full Folder & File Registry
 
+> **Folder Convention (Option A + Dedicated `src/ai/`):**
+> Every non-AI domain lives in its own named subfolder inside each layer (`controllers/<domain>/`, `services/<domain>/`, `repositories/<domain>/`, `module/<domain>/`, `utils/<domain>/`), matching the `ed-project-backend` layout. All AI orchestration, providers, prompts, actions, tools, controller, repository, and modules live isolated inside the dedicated **`src/ai/`** main folder.
+
 ### 📁 `src/` (The Core Source)
 This is where the entire application logic lives.
 
-*   **`main.ts`**: The application's heart. It bootstraps the NestJS app, configures CORS, and binds on `0.0.0.0` (using `process.env.PORT ?? 3000`) for both local and cloud (Render) deployments.
-*   **`app.module.ts`**: The root configuration. It imports and coordinates every other module in the system.
+*   **`main.ts`**: The application's heart. It bootstraps the NestJS app, configures global `ValidationPipe({ whitelist: true, transform: true })`, CORS + `15mb` JSON payload support for statement uploads, and binds on `0.0.0.0` (using `process.env.PORT ?? 3000`) for both local and cloud (Render) deployments.
+*   **`app.module.ts`**: The root configuration. It imports and coordinates every domain module and `src/ai/module/` in the system.
 
-#### 📁 `src/controllers/` (The HTTP Gateway)
-Handles incoming requests and outgoing responses.
-*   **`accounts.controller.ts`**: Manages bank account endpoints.
-*   **`ai-chat.controller.ts`**: Handles conversational AI and action confirmations.
-*   **`analytics.controller.ts`**: Exposes spending stats and pie chart data.
-*   **`auth.controller.ts`**: Handles login/signup and profile retrieval.
-*   **`budgets.controller.ts`**: Manages category spending limits.
-*   **`dashboard.controller.ts`**: Aggregates data for the Home screen (exposes legacy `/dashboard/stats` and premium `/dashboard/summary` routes).
-*   **`health.controller.ts`**: Public keep-alive and readiness probes (`GET /health` with 6-hour throttled Supabase heartbeat and `GET /health/db` direct DB readiness check).
-*   **`household.controller.ts`**: Authenticated household & partner management (`GET /household`, `POST /household/invite`, `POST /household/accept`, `POST /household/cancel`, `DELETE /household/unlink`).
-*   **`transactions.controller.ts`**: Handles the main financial ledger.
-*   **`savings.controller.ts`**: Manages savings goals and pots.
+#### 📁 `src/ai/` (Dedicated AI Main Folder)
+All conversational AI, multi-provider orchestration, action routing, tool registry, DTOs, mappers, and AI chat persistence live here:
+*   **`src/ai/controllers/ai-chat.controller.ts`**: Handles conversational AI and draft confirmation routes (`POST /ai/chat`, `POST /ai/confirm-action`).
+*   **`src/ai/models/ai-chat.dto.ts`**: Runtime-validated `class-validator` DTOs (`AiChatRequestDto`, `ChatMessageDto`, `ConfirmActionDraftDto`).
+*   **`src/ai/mappers/ai-chat.mapper.ts`**: Pure `AiChatMapper` (`toSystemContext`, `toChatResponse`).
+*   **`src/ai/services/`**: `ai.service.ts`, `ai-chat.service.ts` (ReAct loop & Draft Interception), `action-router.service.ts`, `tool-registry.service.ts`.
+*   **`src/ai/providers/`**: `gemini-provider.service.ts`, `openai-provider.service.ts`, `ollama-provider.service.ts`.
+*   **`src/ai/repositories/ai-chat.repository.ts`**: Persists AI conversations and executes confirmed actions under RLS.
+*   **`src/ai/core/`**: `actions.ts`, `models.ts`, `prompts.ts`, `types.ts`.
+*   **`src/ai/module/`**: `ai.module.ts`, `ai-chat.module.ts`.
 
-#### 📁 `src/services/` (The Business Brain)
-Where the actual logic and calculation rules live.
-*   **`ai-chat.service.ts`**: The most complex service. Manages the agentic **ReAct Loop** (Reasoning & Action) and **Draft Interception** logic.
-*   **`dashboard-summary.service.ts`**: Computes the real-time deterministic "Safe to Spend" formula (utilizing profile settings and account filters) and maps out payday countdown and progress bar metrics.
-*   **`dashboard.service.ts`**: Computes the legacy "Safe to Spend" formula and insights.
-*   **`health.service.ts`**: Coordinates 6-hour throttled Supabase keep-alive pings (`HEALTH_DB_PING_INTERVAL_MS`), in-flight probe coalescing, and `503` readiness failures.
-*   **`household.service.ts`**: Authorizes partner invites/acceptances/cancellations/unlinks and canonically synchronizes `profile_shares`, `households`, `household_members`, and joint `account_members`.
-*   **`analytics.service.ts`**: Aggregates totals by category and nature.
-*   **`ai/` (Subfolder)**: Contains the AI engine core (action router, prompts compiler, and providers for Gemini, OpenAI, and Ollama).
+#### 📁 `src/controllers/<domain>/` (The HTTP Gateway)
+One domain subfolder per controller (22 domains):
+*   `account-types/`, `accounts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `database/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
 
-#### 📁 `src/repositories/` (The Persistence Layer)
-The *only* place allowed to talk to Supabase.
-*   Each repository corresponds to a database table (e.g., `budgets.repository.ts` handles the `budgets` table; `health.repository.ts` performs minimal `head: true` Supabase liveness pings; `household.repository.ts` synchronizes household memberships and joint account shares).
-*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health.repository.ts` and `household.repository.ts` using the stateless `SUPABASE_CLIENT` for unauthenticated liveness pings and authorized household sync operations).
+#### 📁 `src/services/<domain>/` (The Business Brain)
+One domain subfolder per service (22 domains — including `dashboard/` and `dashboard-summary/`):
+*   `account-types/`, `accounts/`, `analytics/`, `auth/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `dashboard-summary/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
 
-#### 📁 `src/module/` (The Dependency Injector)
-Organizes the app into clean, self-contained units. Each module (e.g., `accounts.module.ts`, `health.module.ts`, `household.module.ts`) tells NestJS which controllers, services, and repositories belong together.
+#### 📁 `src/repositories/<domain>/` (The Persistence Layer)
+The *only* place allowed to talk to Supabase (17 domain subfolders):
+*   `account-types/`, `accounts/`, `budgets/`, `calendar/`, `categories/`, `debts/`, `expense-natures/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `temporary-budgets/`, `transactions/`, `user/`.
+*   They use a **request-scoped Supabase client** to automatically inherit the user's JWT (with `health` and `household` using stateless server clients where authorized).
 
-#### 📁 `src/auth/` (The Security Guard)
-*   **`auth.guard.ts`**: Intercepts every incoming request, verifies the Bearer JWT token with Supabase (using `SUPABASE_PUBLISHABLE_KEY`, falling back to `SUPABASE_SECRET_KEY` / `SUPABASE_KEY`), and populates the `request.user` object.
+#### 📁 `src/module/<domain>/` (The Dependency Injector)
+One domain subfolder per NestJS module (21 domains, including `supabase/`):
+*   `account-types/`, `accounts/`, `analytics/`, `budgets/`, `calendar/`, `categories/`, `dashboard/`, `debts/`, `expense-natures/`, `forecast/`, `health/`, `household/`, `imports/`, `income-sources/`, `savings/`, `scenarios/`, `settlements/`, `supabase/`, `temporary-budgets/`, `transactions/`, `user/`.
 
-#### 📁 `src/db/` (The Database Engine)
-*   **`supabase.connection.ts`**: Creates the server-side Supabase client (`SUPABASE_SECRET_KEY` with fallback to `SUPABASE_KEY`) used by auth and service-level operations.
-*   **`supabase.service.ts`**: Manages the connection to Supabase. It is **Request-Scoped**, initializing with `SUPABASE_PUBLISHABLE_KEY` (fallback `SUPABASE_KEY`) and the caller's `Authorization: Bearer` header so every API call enforces PostgreSQL RLS cleanly.
+#### 📁 `src/utils/<domain>/` (Pure Deterministic Engines & Helpers)
+Domain-grouped pure utilities (11 domain subfolders):
+*   `accounts/`, `analytics/`, `budgets/`, `calendar/`, `common/`, `dashboard/`, `debts/`, `forecast/`, `savings/`, `statement-parsers/`, `transactions/`.
 
-#### 📁 `src/models/` & `src/mappers/` (The Data Translators)
-*   **Models**: Define the shape of data (DTOs) entering and leaving the API.
-*   **Mappers**: Convert raw database rows into clean, typed models for the frontend.
+#### 📁 `src/auth/`, `src/db/`, `src/middleware/`
+*   **`src/auth/`**: `auth.guard.ts`, `auth.module.ts` — validates Bearer JWTs via Supabase (`SUPABASE_PUBLISHABLE_KEY` fallback to `SUPABASE_SECRET_KEY`/`SUPABASE_KEY`).
+*   **`src/db/`**: `supabase.connection.ts`, `supabase.service.ts` — stateless request-scoped RLS and server Supabase clients.
+*   **`src/middleware/`**: `request-logger.middleware.ts` — structured request/response logging with secret & raw-statement redaction.
+
+#### 📁 `src/models/`, `src/mappers/<domain>/` & `src/exceptions/<domain>/`
+*   **`src/models/*.dto.ts` (+ `src/ai/models/ai-chat.dto.ts`)**: 100% coverage across all 23 backend domains with runtime-validated `class-validator` / `class-transformer` DTOs wired through global `ValidationPipe({ whitelist: true, transform: true })`.
+*   **`src/mappers/<domain>/<domain>.mapper.ts` (+ `src/ai/mappers/ai-chat.mapper.ts`)**: Pure response & persistence mappers across all 23 domains that whitelist DB columns, block mass assignment, and isolate DB↔API shaping cleanly from services.
+*   **`src/exceptions/user/user.exception.ts`**: Domain-specific exceptions.
 
 #### 📁 `test/unit/` (The Quality Assurance)
 Contains unit tests for the core services, ensuring that calculations and AI turn-loops never break during updates. Following the **Global Development Protocol**, test files are strictly kept outside of the `src/` directory.
@@ -96,4 +99,4 @@ A collection of standalone TypeScript scripts used to manually inspect the datab
 7.  **Response**: Data returns to the Frontend.
 
 ---
-*Last Updated: 2026-11-30 (Live Supabase Cloud migration & publishable/secret key separation)*
+*Last Updated: 2026-12-07 (Option A layout + dedicated `src/ai/` + 100% `class-validator` DTOs & pure Mappers across all 23 backend domains)*

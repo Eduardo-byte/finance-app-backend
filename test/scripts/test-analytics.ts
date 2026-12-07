@@ -1,4 +1,4 @@
-import { AnalyticsService } from '../../src/services/analytics.service';
+import { AnalyticsService } from '../../src/services/analytics/analytics.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

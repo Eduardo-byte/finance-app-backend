@@ -2,8 +2,8 @@ import 'reflect-metadata';
 import {
   AuthenticatedRequest,
   UserController,
-} from 'src/controllers/user.controller';
-import { UserService } from 'src/services/user.service';
+} from 'src/controllers/user/user.controller';
+import { UserService } from 'src/services/user/user.service';
 
 describe('UserController', () => {
   const mockUserService = {

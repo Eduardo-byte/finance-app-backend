@@ -7,9 +7,9 @@ import {
   redactPayload,
   sanitizeBodyForLog,
 } from 'src/middleware/request-logger.middleware';
-import { log } from 'src/utils/logger';
+import { log } from 'src/utils/common/logger';
 
-jest.mock('src/utils/logger', () => ({
+jest.mock('src/utils/common/logger', () => ({
   log: {
     info: jest.fn(),
     warn: jest.fn(),

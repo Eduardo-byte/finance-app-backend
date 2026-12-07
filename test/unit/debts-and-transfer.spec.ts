@@ -1,11 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { DebtsRepository } from 'src/repositories/debts.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { DebtsService } from 'src/services/debts.service';
-import { TransactionsService } from 'src/services/transactions.service';
-import { simulateBalanceTransfer } from 'src/utils/balance-transfer-simulator.util';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { DebtsService } from 'src/services/debts/debts.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
+import { simulateBalanceTransfer } from 'src/utils/debts/balance-transfer-simulator.util';
 
 describe('Phase 6 Milestone 6.3 — Deterministic 0% Balance Transfer Simulator (POST /debts/simulate-balance-transfer)', () => {
   describe('simulateBalanceTransfer (pure integer-pence & basis-point math)', () => {

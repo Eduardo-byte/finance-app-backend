@@ -1,4 +1,4 @@
-import { CategoriesService } from '../../src/services/categories.service';
+import { CategoriesService } from '../../src/services/categories/categories.service';
 import { assert, YELLOW, RESET } from './utils';
 
 export async function run() {

@@ -1,17 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
-import { DashboardController } from 'src/controllers/dashboard.controller';
+import { DashboardController } from 'src/controllers/dashboard/dashboard.controller';
 import { SupabaseService } from 'src/db/supabase.service';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { IncomeSourcesRepository } from 'src/repositories/income-sources.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AiService } from 'src/services/ai.service';
-import { DashboardService } from 'src/services/dashboard.service';
-import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
-import { calculateFinancialCycleWindow } from 'src/utils/payday-cycle.util';
-import { calculateSafeToSpendV2 } from 'src/utils/safe-to-spend.util';
-import { calculateTemporaryBudgetAffordability } from 'src/utils/temporary-budget.util';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { IncomeSourcesRepository } from 'src/repositories/income-sources/income-sources.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AiService } from 'src/ai/services/ai.service';
+import { DashboardService } from 'src/services/dashboard/dashboard.service';
+import { DashboardSummaryService } from 'src/services/dashboard-summary/dashboard-summary.service';
+import { calculateFinancialCycleWindow } from 'src/utils/common/payday-cycle.util';
+import { calculateSafeToSpendV2 } from 'src/utils/dashboard/safe-to-spend.util';
+import { calculateTemporaryBudgetAffordability } from 'src/utils/budgets/temporary-budget.util';
 
 describe('Safe-to-Spend v2 & Section 19 Exact-Penny Acceptance Suite (Milestone 4.3)', () => {
   const EDUARDO_ID = 'eduardo-uuid';
@@ -568,24 +568,34 @@ describe('Safe-to-Spend v2 & Section 19 Exact-Penny Acceptance Suite (Milestone 
         mockSummarySvc as unknown as DashboardSummaryService,
       );
 
-      await controller.getDashboardSummary(undefined, 'household', 'payday');
+      await controller.getDashboardSummary({
+        view: 'household',
+        cycle: 'payday',
+      });
       expect(mockSummarySvc.getDashboardSummary).toHaveBeenCalledWith(true, {
         view: 'household',
         cycle: 'payday',
       });
 
-      await controller.getDashboardSummary('true', 'personal', 'calendar');
+      await controller.getDashboardSummary({
+        showAiInsights: 'true',
+        view: 'personal',
+        cycle: 'calendar',
+      });
       expect(mockSummarySvc.getDashboardSummary).toHaveBeenCalledWith(false, {
         view: 'personal',
         cycle: 'calendar',
       });
 
       await expect(
-        controller.getDashboardSummary(undefined, 'invalid_view'),
+        controller.getDashboardSummary({ view: 'invalid_view' }),
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        controller.getDashboardSummary(undefined, 'personal', 'quarterly'),
+        controller.getDashboardSummary({
+          view: 'personal',
+          cycle: 'quarterly',
+        }),
       ).rejects.toThrow(BadRequestException);
     });
   });

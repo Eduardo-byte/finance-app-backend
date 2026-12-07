@@ -1,19 +1,19 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { CalendarRepository } from 'src/repositories/calendar.repository';
-import { DebtsRepository } from 'src/repositories/debts.repository';
+import { CalendarRepository } from 'src/repositories/calendar/calendar.repository';
+import { DebtsRepository } from 'src/repositories/debts/debts.repository';
 import {
   FinancialScenarioRecord,
   ScenariosRepository,
-} from 'src/repositories/scenarios.repository';
-import { ForecastService } from 'src/services/forecast.service';
-import { ScenariosService } from 'src/services/scenarios.service';
-import { ForecastInput } from 'src/utils/forecast.util';
+} from 'src/repositories/scenarios/scenarios.repository';
+import { ForecastService } from 'src/services/forecast/forecast.service';
+import { ScenariosService } from 'src/services/scenarios/scenarios.service';
+import { ForecastInput } from 'src/utils/forecast/forecast.util';
 import {
   simulateWhatIfScenario,
   VALID_SCENARIO_TYPES,
-} from 'src/utils/scenario-simulator.util';
+} from 'src/utils/forecast/scenario-simulator.util';
 
 const USER_ID = 'user-eduardo';
 

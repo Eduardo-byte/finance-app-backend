@@ -1,13 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
+import { DashboardSummaryService } from 'src/services/dashboard-summary/dashboard-summary.service';
 import { SupabaseService } from 'src/db/supabase.service';
-import { AiService } from 'src/services/ai.service';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { AnalyticsService } from 'src/services/analytics.service';
-import { getUtcMonthBounds } from 'src/utils/date.util';
+import { AiService } from 'src/ai/services/ai.service';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { AnalyticsService } from 'src/services/analytics/analytics.service';
+import { getUtcMonthBounds } from 'src/utils/common/date.util';
 
 interface PaydayMetricsResult {
   daysUntilPayday: number;

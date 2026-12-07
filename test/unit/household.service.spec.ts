@@ -7,16 +7,16 @@ import {
 import {
   AuthenticatedHouseholdRequest,
   HouseholdController,
-} from 'src/controllers/household.controller';
+} from 'src/controllers/household/household.controller';
 import { SupabaseService } from 'src/db/supabase.service';
-import { CategoriesRepository } from 'src/repositories/categories.repository';
+import { CategoriesRepository } from 'src/repositories/categories/categories.repository';
 import {
   HouseholdRepository,
   ProfileShareRecord,
-} from 'src/repositories/household.repository';
-import { SavingsRepository } from 'src/repositories/savings.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { HouseholdService } from 'src/services/household.service';
+} from 'src/repositories/household/household.repository';
+import { SavingsRepository } from 'src/repositories/savings/savings.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { HouseholdService } from 'src/services/household/household.service';
 
 describe('HouseholdModule & Unlocked Partner Repositories', () => {
   const EDUARDO_ID = 'eduardo-uuid';

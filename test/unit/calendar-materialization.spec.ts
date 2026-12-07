@@ -8,10 +8,10 @@ import {
   materializeRecurringBillsInRange,
   resolveEffectiveEventStatus,
   VALID_PLANNED_EVENT_TYPES,
-} from 'src/utils/calendar-materialization.util';
-import { TransactionsService } from 'src/services/transactions.service';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
+} from 'src/utils/calendar/calendar-materialization.util';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
 
 describe('Phase 5 Milestone 5.1 — planned_events migration, UTC materialization & recurring pay/update', () => {
   describe('SQL migration integrity (20261202114500_planned_events_and_recurring_sharing.sql)', () => {

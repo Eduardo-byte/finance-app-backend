@@ -1,8 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { TransactionsService } from 'src/services/transactions.service';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
 
 describe('TransactionsService', () => {
   let service: TransactionsService;
@@ -409,10 +409,10 @@ describe('TransactionsService', () => {
     });
 
     it('should create a recurring bill', async () => {
-      const body = { name: 'Spotify', amount: 10 };
+      const body = { note: 'Spotify', amount: 10 };
       const mockResult = {
         id: 'rec-2',
-        name: 'Spotify',
+        note: 'Spotify',
         amount: 10,
         user_id: 'user-1',
       };

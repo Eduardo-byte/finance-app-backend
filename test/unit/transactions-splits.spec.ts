@@ -1,19 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { SupabaseService } from 'src/db/supabase.service';
-import { AccountsRepository } from 'src/repositories/accounts.repository';
-import { BudgetsRepository } from 'src/repositories/budgets.repository';
-import { TransactionsRepository } from 'src/repositories/transactions.repository';
-import { UserRepository } from 'src/repositories/user.repository';
-import { AiService } from 'src/services/ai.service';
-import { AnalyticsService } from 'src/services/analytics.service';
-import { DashboardSummaryService } from 'src/services/dashboard-summary.service';
-import { TransactionsService } from 'src/services/transactions.service';
+import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
+import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
+import { TransactionsRepository } from 'src/repositories/transactions/transactions.repository';
+import { UserRepository } from 'src/repositories/user/user.repository';
+import { AiService } from 'src/ai/services/ai.service';
+import { AnalyticsService } from 'src/services/analytics/analytics.service';
+import { DashboardSummaryService } from 'src/services/dashboard-summary/dashboard-summary.service';
+import { TransactionsService } from 'src/services/transactions/transactions.service';
 import {
   computeTransactionAllocations,
   resolvePaidById,
   scaleExistingAllocations,
-} from 'src/utils/transaction-splits.util';
+} from 'src/utils/transactions/transaction-splits.util';
 
 describe('Transactions Splits, Payer Defaults & Refund Netting (Milestone 2.3)', () => {
   const EDUARDO_ID = 'eduardo-uuid';
