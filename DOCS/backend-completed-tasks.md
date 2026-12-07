@@ -3577,3 +3577,24 @@ npx tsc --noEmit && npm test && npm run lint
 3. Tap an account — when asked for the amount, confirm **both** tiers appear cleanly together: green quick amounts (`£2.50`, `£3.00`, `£4.00`) plus distinct grey alternatives (`Use a different amount`, `Make it a dining out expense`, etc.).
 4. Tap an amount — confirm the `TransactionDraftCard` shows cleanly with `Cancel / Edit / Confirm` and no competing grey pills below it until confirmed.
 5. Ask `"Show my alerts"` — confirm the reply reads naturally in plain UK English without echoing `"Confirmed facts: ... Projections: none"`.
+
+
+---
+
+## 2026-12-07 — Phase 9B, Milestone 9B.4 100% Closure (Full-Parity Transaction Draft Options & Full-App Live Auto-Refresh)
+
+### What Was Changed
+
+- Extended `buildUniversalActionDraft()` in `src/ai/core/draft-builder.ts` so `create_transaction` drafts expose complete `editableFields` options for `type` (`expense | income | transfer | refund`), `account_id`, `transfer_to_account_id`, `category_id`, `paid_by_id` (real self + linked partner options from `fetchedState.household`), `responsibility_type`, `allocation_mode`, and `scope`.
+- Added unit test in `test/unit/ai-write-actions.spec.ts` verifying all 11 editable transaction fields and partner payer options.
+
+### Verification Result
+
+- Backend Jest (default TZ & `TZ=Europe/London`): **41/41 suites passed (292/292 tests)**; ESLint: **0 errors / 0 warnings**; `nest build`: **0 errors**.
+
+### How to Test This in the Frontend
+
+1. Restart the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. In **AI Assistant** (or the **Dashboard / Transactions / Money Hub / Analytics AI modal**), ask `"Log a £25 split dinner from HSBC"` and tap **Edit** on the draft card:
+   - Verify you can edit **Type** (`Expense | Income | Transfer | Refund`), **Account**, **Transfer To** (when Transfer is selected), **Category**, **Date**, **Paid By** (when linked with partner), **Responsibility** (`Personal | Agreed | Split`), **Split** (`100% Mine | 50/50 Split`), and **Privacy Scope** (`Household | Shared | Private`).
+3. Tap **Confirm** while on **Transactions**, **Money Hub** (any tab), **Analytics**, or **Dashboard**, close the modal, and confirm the current screen refreshes immediately without switching tabs.

@@ -396,7 +396,39 @@ export function buildUniversalActionDraft(
       ...(allocationMode ? { allocation_mode: allocationMode } : {}),
     };
 
+    const payerOptions: { label: string; value: string }[] = [];
+    const selfProfile = fetchedState.household?.data?.profile;
+    const selfId = selfProfile ? getRecStr(selfProfile, 'id') : '';
+    if (selfId) {
+      const selfLabel = getRecStr(selfProfile || {}, 'first_name') || 'Me';
+      payerOptions.push({ label: selfLabel, value: selfId });
+    }
+    const partnerRaw = fetchedState.household?.data?.status?.partner;
+    if (partnerRaw && typeof partnerRaw === 'object') {
+      const partnerObj = partnerRaw as Record<string, unknown>;
+      const partnerId = getRecStr(partnerObj, 'id');
+      if (partnerId && partnerId !== selfId) {
+        const partnerLabel =
+          getRecStr(partnerObj, 'displayName') ||
+          getRecStr(partnerObj, 'firstName') ||
+          'Partner';
+        payerOptions.push({ label: partnerLabel, value: partnerId });
+      }
+    }
+
     const editableFields: AiDraftEditableField[] = [
+      {
+        key: 'type',
+        label: 'Type',
+        fieldType: 'select',
+        value: txType,
+        options: [
+          { label: 'Expense', value: 'expense' },
+          { label: 'Income', value: 'income' },
+          { label: 'Transfer', value: 'transfer' },
+          { label: 'Refund', value: 'refund' },
+        ],
+      },
       {
         key: 'amount',
         label: 'Amount (£)',
@@ -419,11 +451,50 @@ export function buildUniversalActionDraft(
         options: accountOptions,
       },
       {
+        key: 'transfer_to_account_id',
+        label: 'Transfer To',
+        fieldType: 'select',
+        value: transferToAccountId || '',
+        options: accountOptions,
+      },
+      {
         key: 'category_id',
         label: 'Category',
         fieldType: 'select',
         value: categoryId || '',
         options: categoryOptions,
+      },
+      ...(payerOptions.length > 1
+        ? [
+            {
+              key: 'paid_by_id',
+              label: 'Paid By',
+              fieldType: 'select' as const,
+              value: payerId || selfId,
+              options: payerOptions,
+            },
+          ]
+        : []),
+      {
+        key: 'responsibility_type',
+        label: 'Responsibility',
+        fieldType: 'select',
+        value: responsibilityType,
+        options: [
+          { label: 'Personal', value: 'personal' },
+          { label: 'Agreed', value: 'agreed_responsibility' },
+          { label: 'Reimbursable Split', value: 'reimbursable_split' },
+        ],
+      },
+      {
+        key: 'allocation_mode',
+        label: 'Split Mode',
+        fieldType: 'select',
+        value: allocationMode || 'single_user',
+        options: [
+          { label: '100% Mine', value: 'single_user' },
+          { label: '50/50 Split', value: 'equal_split' },
+        ],
       },
       {
         key: 'scope',

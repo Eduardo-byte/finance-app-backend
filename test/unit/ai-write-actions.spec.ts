@@ -614,4 +614,69 @@ describe('Phase 9B, Milestone 9B.3 — 1:1 Service-Backed AI Write Actions, Univ
       amount: 400,
     });
   });
+
+  it('populates create_transaction draft editableFields with account, transfer, payer, responsibility, and split options', () => {
+    const state = createEmptyAiFetchedState();
+    state.accounts = {
+      loaded: true,
+      data: [
+        { id: 'acc-1', name: 'HSBC Main' },
+        { id: 'acc-2', name: 'Lloyds Joint' },
+      ],
+    };
+    state.categories = {
+      loaded: true,
+      data: [{ id: 'cat-1', name: 'Dining Out' }],
+    };
+    state.household = {
+      loaded: true,
+      data: {
+        profile: { id: 'user-1', first_name: 'Eduardo' },
+        status: {
+          partner: { id: 'user-2', displayName: 'Monica' },
+        },
+        jointTopUp: null,
+      },
+    };
+
+    const draft = buildUniversalActionDraft(
+      {
+        type: 'create_transaction',
+        parameters: {
+          amount: 12.5,
+          type: 'expense',
+          note: 'Coffee',
+          account_id: 'acc-1',
+          category_id: 'cat-1',
+          responsibility_type: 'reimbursable_split',
+          allocation_mode: 'equal_split',
+        },
+      },
+      state,
+    );
+
+    const keys = (draft.editableFields || []).map((f) => f.key);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'type',
+        'amount',
+        'note',
+        'date',
+        'account_id',
+        'transfer_to_account_id',
+        'category_id',
+        'paid_by_id',
+        'responsibility_type',
+        'allocation_mode',
+        'scope',
+      ]),
+    );
+    const payerField = draft.editableFields?.find(
+      (f) => f.key === 'paid_by_id',
+    );
+    expect(payerField?.options).toEqual([
+      { label: 'Eduardo', value: 'user-1' },
+      { label: 'Monica', value: 'user-2' },
+    ]);
+  });
 });
