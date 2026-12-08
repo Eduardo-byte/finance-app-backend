@@ -3682,3 +3682,22 @@ npx tsc --noEmit && npm test && npm run lint
    - Check **Calm Notices** (8 active notices), dismiss one with `X`, and pull-to-refresh to verify persistence in Supabase.
    - Check **Financial Resilience** (`£3,558.00` Active Debt, `6.0 mo` Emergency Fund, Barclaycard 0% Promo Expiry), **Joint Account Top-Up** (`£1,345.00` joint balance), and tap **Settle Up** on the **Couple Ledger** card (`Monica owes you £50.00`) to confirm live settlement recording via `POST /settlements`.
 3. Optionally test offline recovery by stopping the backend briefly on reload and confirming the calm error card with **Try Again** recovers cleanly once restarted.
+
+
+---
+
+## 2026-12-08 — Part C, Phase 10, Milestone 10.2: Frontend Settings Integration & Live Profile/Alerts/Household Round-Trip Verification
+
+### What Was Changed
+
+- **Backend Code Changes:** None required — `GET/PUT /user/profile`, `GET/PUT /alerts/preferences`, and all `/household` routes were already live and aligned 1:1 with the refactored frontend `SettingsScreen` cards.
+- **Branching & Verification:** Created `feat/10.2-settings-household-alerts` off `develop`; confirmed zero backend regressions (**41/41 Jest suites, 295/295 tests passed**) and verified **5/5 live Supabase Cloud round-trip checks** (`GET/PUT /user/profile` with `payday_weekend_adjustment` & `reporting_cycle_mode`, `GET/PUT /alerts/preferences` with `[90, 60, 30, 7]`, and `GET /household`).
+
+### How to Test This in the Frontend (Human User Guide)
+
+1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. Open **Settings** as **Eduardo** (`primary.member@example.com`):
+   - Confirm the header cleanly reads `"Settings"` with no emojis.
+   - Update and save **Payday & Reporting Cycle** (`Payday Day`, `Minimum Safe Buffer`, `Weekend & UK Bank Holiday Shift`, `Reporting Cycle Mode`) and return to **Dashboard** to verify live recalculation.
+   - Adjust **Calm Alert Preferences** (`90/60/30/7`-day promo chips, bill reminder days, low balance threshold, and 4 toggles), save, and pull-to-refresh to verify cloud persistence.
+   - Verify **Partner Household Sharing** displays **Monica** cleanly through the backend `/household` API (zero direct `supabase.from()` table calls).
