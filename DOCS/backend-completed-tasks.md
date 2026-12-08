@@ -3852,3 +3852,22 @@ npx tsc --noEmit && npm test && npm run lint
 6. Test a heavier installed local model by tapping **`Ollama qwen3.5:4b`** or **`Ollama Gemma 4 12B`** and sending **`Hello there, what can you help me with?`**. Confirm it replies cleanly without timing out at 25 seconds or returning a raw `500` error.
 7. **Test the negative edge case:** Scroll right to an uninstalled local model with a grey dot (**`Ollama Gemma 4 E4B`**), tap it, and send **`hello`**. Confirm the pink error bubble tells you honestly that `gemma4:e4b` is not installed, lists your installed models, and shows `ollama pull gemma4:e4b` — without claiming your backend is offline or silently switching models behind your back.
 8. Tap **`Auto (My Order)`** (with Local-First or your preferred order) and send **`hello`** to confirm automatic fallback selects your installed local Gemma 4 smoothly.
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.2: Frontend Debt Management & 0% Balance Transfer Simulator Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed all required REST endpoints, DTOs, integer-pence debt calculations, 0% promo payoff warnings, payment recording, mark-paid-off history retention, Anti-BOLA RLS policies, and the deterministic read-only 0% Balance Transfer Simulator (`POST /debts/simulate-balance-transfer` with `unconfirmedAssumptions[]`) were already delivered in Phase 6 (`DebtsModule`). Zero backend source modifications were needed.
+- **Live Contract Re-Verification:** Re-ran `node docs/ED-docs/cadence-prd/tests/phase-6/run-phase-6-live-verification.mjs` against live Supabase Cloud (`your-supabase-project-ref`) alongside the new Milestone 11.2 frontend (`DebtsTab` + `BalanceTransferModal`) on `Pixel_10_Pro`: **`13/13` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaDebts":0}`.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your local NestJS backend (`PORT=3020`) is running and open Cadence on your phone or Android emulator.
+2. Navigate to **Money Hub → Debts**.
+3. Verify your live debts (`Barclaycard 0% Balance Transfer` and `Monzo Personal Loan`), total outstanding liabilities (`£3,558.00`), 0% promotional deadline warning (`£825.00/mo needed to clear`), and upcoming payoff milestones (`+£127.23/mo` and `+£185.00/mo` disposable income recovered).
+4. Tap **0% Transfer Simulator**, choose `Barclaycard 0% Balance Transfer`, and tap **Run 0% Transfer Comparison** to confirm all 4 deterministic comparisons (0% Transfer, Keep Current Path, Pay Off From Savings with Emergency Fund check, Pay Off From Monthly Income) plus the **Unconfirmed Assumptions** warning box render live without modifying real data.
+5. Test negative form validation by opening **+ Add Debt** and tapping **Save Debt** with an empty creditor, then optionally create a temporary debt, record a payment via **Record Payment**, test **Paid Off**, and delete it cleanly.
+6. Toggle **Personal ⇄ Household** and **Light ⇄ Dark Mode** to confirm full UI and API parity.
