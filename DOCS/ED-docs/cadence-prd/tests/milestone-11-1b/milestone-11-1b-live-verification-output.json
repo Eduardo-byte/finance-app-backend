@@ -1,0 +1,106 @@
+{
+  "phase": "milestone-11-1b",
+  "executedAt": "2026-12-08T21:19:38.398Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 10,
+  "passed": 10,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "databaseMutationsPerformed": 0,
+    "externalCloudLlmCallsMade": 0,
+    "localOllamaTestedLive": true
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "11.1B Security",
+      "name": "Unauthenticated GET /ai/models",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "11.1B Security",
+      "name": "Unauthenticated POST /ai/chat",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "11.1B Negative DTO",
+      "name": "POST /ai/chat rejects empty message cleanly",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "11.1B Discovery",
+      "name": "GET /ai/models discovers live local Ollama models and sorts installed models first",
+      "expected": "200 + ollama.reachable=true + available models ahead of unavailable catalog tags",
+      "actual": "HTTP 200 (reachable=true, installed=[\"qwen3.5:4b\",\"gemma4:12b\",\"gemma4:latest\",\"gemma3:1b\"], availableCount=4, unavailableCount=3)",
+      "passed": true,
+      "detail": "orderedOllama=[\"gemma4:12b:ready\",\"qwen3.5:4b:ready\",\"gemma4:latest:ready\",\"gemma3:1b:ready\",\"gemma4:e4b:not-installed\",\"gemma4:e2b:not-installed\",\"llama3.2:3b:not-installed\"]"
+    },
+    {
+      "index": 5,
+      "category": "11.1B Honest 503",
+      "name": "Explicit uninstalled Ollama model (gemma4:e4b) returns clean 503 naming installed models",
+      "expected": "503 Service Unavailable + installed tags + ollama pull hint",
+      "actual": "HTTP 503 (Model \"gemma4:e4b\" is not installed on your local Ollama host. Installed models: qwen3.5:4b, gemma4:12b, gemma4:latest, gemma3:1b. Run \"olla)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "11.1B Local Chat",
+      "name": "POST /ai/chat (gemma4:latest) greeting returns non-empty reply via /api/chat (think:false)",
+      "expected": "201 + non-empty reply + providerUsed=ollama",
+      "actual": "HTTP 201 in 17865ms (modelUsed=gemma4:latest, replyLen=207)",
+      "passed": true,
+      "detail": "replyPreview=\"Hello. As your personal financial assistant, I can help you review your spending, manage your budgets, track your savings goals, or simulate\""
+    },
+    {
+      "index": 7,
+      "category": "11.1B Auto Ollama Fallback",
+      "name": "POST /ai/chat (provider=ollama, model=default) falls back to installed local tag cleanly",
+      "expected": "201 + non-empty reply + installed modelUsed",
+      "actual": "HTTP 201 in 2213ms (modelUsed=gemma4:latest, replyLen=93)",
+      "passed": true,
+      "detail": "replyPreview=\"Hello, I am your personal and couples financial assistant here to help you manage your money.\""
+    },
+    {
+      "index": 8,
+      "category": "11.1B Live GBP Query",
+      "name": "POST /ai/chat (gemma4:latest) answers live GBP account balances question with real facts",
+      "expected": "201 + non-empty GBP reply referencing real accounts & £ figures",
+      "actual": "HTTP 201 in 8139ms (replyLen=289)",
+      "passed": true,
+      "detail": "replyPreview=\"Your total net worth across all assets is £9,618.20. Your individual bank account balances are as follows: Lloyds Joint Bills is £1,345.00, HSBC Current is £3,876.20, Chase Everyday is £12.00. You als\""
+    },
+    {
+      "index": 9,
+      "category": "11.1B Heavy Local Model (120s Timeout)",
+      "name": "POST /ai/chat (gemma4:12b) completes cleanly without 25s AbortError",
+      "expected": "201 + non-empty reply + modelUsed=gemma4:12b",
+      "actual": "HTTP 201 in 171333ms (modelUsed=gemma4:12b, replyLen=1020)",
+      "passed": true,
+      "detail": "replyPreview=\"I can help you manage your personal and household finances with a focus on clarity and proactive planning. Specifically, I can assist you with: - **Daily Spendi\""
+    },
+    {
+      "index": 10,
+      "category": "11.1B Local Qwen Model (120s Timeout)",
+      "name": "POST /ai/chat (qwen3.5:4b) completes cleanly via /api/chat with think:false",
+      "expected": "201 + non-empty reply + modelUsed=qwen3.5:4b",
+      "actual": "HTTP 201 in 20445ms (modelUsed=qwen3.5:4b, replyLen=354)",
+      "passed": true,
+      "detail": "replyPreview=\"I can assist you with your personal and household finances as of December 2026. I track your accounts, income, expenses, savings goals, and debts across your jo\""
+    }
+  ]
+}

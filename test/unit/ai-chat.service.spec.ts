@@ -203,4 +203,100 @@ describe('AiChatService', () => {
       });
     });
   });
+
+  describe('parseAndNormalizeAgentResponse & non-empty reply safeguard', () => {
+    it('normalizes local-model JSON reply key variants (response, message, nested data.text)', () => {
+      const fromResponseKey = (service as any).parseAndNormalizeAgentResponse(
+        '{"response": "Hello! How can I help with your finances?"}',
+      );
+      expect(fromResponseKey.reply).toBe(
+        'Hello! How can I help with your finances?',
+      );
+
+      const fromMessageKey = (service as any).parseAndNormalizeAgentResponse(
+        '{"message": "Your Safe to Spend is £420.00."}',
+      );
+      expect(fromMessageKey.reply).toBe('Your Safe to Spend is £420.00.');
+
+      const fromNestedKey = (service as any).parseAndNormalizeAgentResponse(
+        '{"data": {"text": "Nested local reply"}}',
+      );
+      expect(fromNestedKey.reply).toBe('Nested local reply');
+    });
+
+    it('gracefully wraps plain non-JSON prose as a direct reply instead of crashing', () => {
+      const result = (service as any).parseAndNormalizeAgentResponse(
+        'Your HSBC Current balance is £1,250.00.',
+      );
+      expect(result.reply).toBe('Your HSBC Current balance is £1,250.00.');
+      expect(result.actions).toEqual([]);
+    });
+
+    it('never returns an empty reply from processChat when a model emits {"response": ...} or {}', async () => {
+      mockAiChatRepository.getUser.mockResolvedValue({
+        id: 'user-1',
+        email: 'ed@example.com',
+      });
+
+      mockAiService.getAiChatCompletion.mockResolvedValueOnce({
+        responseText: '{"response":"Ready to check your UK accounts!"}',
+        providerUsed: 'ollama',
+        modelUsed: 'gemma4:latest',
+      });
+
+      const res1 = await service.processChat(
+        'hello',
+        [],
+        'ollama',
+        'gemma4:latest',
+      );
+      expect(res1.reply).toBe('Ready to check your UK accounts!');
+      expect(res1.modelUsed).toBe('gemma4:latest');
+
+      mockAiService.getAiChatCompletion.mockResolvedValueOnce({
+        responseText: '{}',
+        providerUsed: 'ollama',
+        modelUsed: 'gemma4:latest',
+      });
+
+      const res2 = await service.processChat(
+        'hello again',
+        [],
+        'ollama',
+        'gemma4:latest',
+      );
+      expect(typeof res2.reply).toBe('string');
+      expect((res2.reply as string).trim().length).toBeGreaterThan(10);
+    });
+
+    it('normalizes local-model tool-call action shapes (name/arguments, tool_calls, string shorthand)', () => {
+      const fromNameArgs = (service as any).normalizeAgentActions({
+        actions: [
+          { name: 'get_dashboard_summary', arguments: { view: 'personal' } },
+        ],
+      });
+      expect(fromNameArgs).toEqual([
+        { type: 'get_dashboard_summary', parameters: { view: 'personal' } },
+      ]);
+
+      const fromToolCalls = (service as any).normalizeAgentActions({
+        tool_calls: [
+          {
+            function: {
+              name: 'get_accounts',
+              arguments: '{}',
+            },
+          },
+        ],
+      });
+      expect(fromToolCalls).toEqual([{ type: 'get_accounts', parameters: {} }]);
+
+      const fromString = (service as any).normalizeAgentActions({
+        actions: ['get_dashboard_summary'],
+      });
+      expect(fromString).toEqual([
+        { type: 'get_dashboard_summary', parameters: {} },
+      ]);
+    });
+  });
 });

@@ -1,4 +1,8 @@
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  ValidationPipe,
+} from '@nestjs/common';
 import {
   AI_MODEL_CATALOG,
   AI_MODELS,
@@ -257,11 +261,16 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
             }),
           };
         }
-        if (url === 'http://192.168.1.51:11434/api/generate') {
+        if (url === 'http://192.168.1.51:11434/api/chat') {
           const rawBody = typeof init?.body === 'string' ? init.body : '{}';
           const body = JSON.parse(rawBody) as {
             model?: string;
+            think?: boolean;
+            messages?: Array<{ role: string; content: string }>;
           };
+          expect(body.think).toBe(false);
+          expect(Array.isArray(body.messages)).toBe(true);
+          expect(body.messages?.[0]?.role).toBe('system');
           attemptedGenerateModels.push(body.model || '');
           // Fail first candidate to prove mutual fallback to the peer model
           if (attemptedGenerateModels.length === 1) {
@@ -274,7 +283,10 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
           return {
             ok: true,
             json: async () => ({
-              response: '{"reply":"Recovered via peer model"}',
+              message: {
+                role: 'assistant',
+                content: '{"reply":"Recovered via peer model"}',
+              },
             }),
           };
         }
@@ -370,6 +382,10 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
 
     expect(chatPrompt).toContain('TOTAL NET WORTH: £1250.50');
     expect(chatPrompt).toContain('£');
+    expect(chatPrompt).toContain('Safe to Spend Today');
+    expect(chatPrompt).toContain(
+      'Never ask whether the user wants personal or household',
+    );
     expect(chatPrompt).not.toContain('TOTAL NET WORTH: $');
     expect(emojiRe.test(chatPrompt)).toBe(false);
 
@@ -484,5 +500,193 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
       true,
     );
     expect(withDraft.nextSteps).toBeNull();
+  });
+
+  it('keeps explicit missing Ollama model selection honest (503) while falling back to installed models in Auto/default mode and retrying without think on 400', async () => {
+    process.env.OLLAMA_URL = 'http://127.0.0.1:11434';
+    const provider = new OllamaProviderService();
+
+    const chatCalls: Array<{ model?: string; think?: boolean }> = [];
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === 'http://127.0.0.1:11434/api/tags') {
+          return {
+            ok: true,
+            json: async () => ({
+              models: [
+                { name: 'gemma4:12b' },
+                { name: 'gemma4:latest' },
+                { name: 'gemma3:1b' },
+              ],
+            }),
+          };
+        }
+        if (url === 'http://127.0.0.1:11434/api/chat') {
+          const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+          const body = JSON.parse(rawBody) as {
+            model?: string;
+            think?: boolean;
+          };
+          chatCalls.push({ model: body.model, think: body.think });
+          if (body.think === false && chatCalls.length === 1) {
+            return {
+              ok: false,
+              status: 400,
+              text: async () => 'json: unknown field "think"',
+            };
+          }
+          return {
+            ok: true,
+            json: async () => ({
+              message: {
+                role: 'assistant',
+                content: '{"reply":"Hello from local Gemma 4!"}',
+              },
+            }),
+          };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+    // 1. Explicit uninstalled model must NOT be silently hijacked — returns clean 503 with installed tags
+    await expect(
+      provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:e4b'),
+    ).rejects.toThrow(ServiceUnavailableException);
+    await expect(
+      provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:e4b'),
+    ).rejects.toThrow(/gemma4:latest/);
+    expect(chatCalls).toHaveLength(0);
+
+    // 2. Default / Auto mode gracefully falls back to installed gemma4:latest AND retries cleanly if "think" gets 400
+    const autoResult = await provider.getChatCompletionWithMeta(
+      'sys',
+      [],
+      'Hi',
+      'default',
+    );
+    expect(autoResult.modelUsed).toBe('gemma4:latest');
+    expect(autoResult.text).toBe('{"reply":"Hello from local Gemma 4!"}');
+    expect(chatCalls).toEqual([
+      { model: 'gemma4:latest', think: false },
+      { model: 'gemma4:latest', think: undefined },
+    ]);
+
+    // 3. Timeout / AbortError maps to clean 503 with helpful cold-load hint (not raw 500 AbortError)
+    const abortErr = new Error('This operation was aborted');
+    abortErr.name = 'AbortError';
+    global.fetch = jest.fn().mockImplementation(async (url: string) => {
+      if (url === 'http://127.0.0.1:11434/api/tags') {
+        return {
+          ok: true,
+          json: async () => ({ models: [{ name: 'gemma4:12b' }] }),
+        };
+      }
+      throw abortErr;
+    });
+    await expect(
+      provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:12b'),
+    ).rejects.toThrow(ServiceUnavailableException);
+    await expect(
+      provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:12b'),
+    ).rejects.toThrow(/120s/);
+
+    // 4. Unreachable Ollama host returns clean ServiceUnavailableException (503)
+    global.fetch = jest.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(
+      provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:latest'),
+    ).rejects.toThrow(ServiceUnavailableException);
+
+    // 5. Passes num_ctx=8192 and omits format:'json' on Apple MLX runner models to avoid grammar deadlocks
+    const capturedBodies: Array<{
+      model?: string;
+      format?: string;
+      options?: { num_ctx?: number; num_predict?: number };
+    }> = [];
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === 'http://127.0.0.1:11434/api/tags') {
+          return {
+            ok: true,
+            json: async () => ({
+              models: [
+                { name: 'gemma4:12b', details: { runner: 'mlx' } },
+                { name: 'gemma4:latest', details: { runner: 'ggml' } },
+              ],
+            }),
+          };
+        }
+        if (url === 'http://127.0.0.1:11434/api/chat') {
+          const rawBody = typeof init?.body === 'string' ? init.body : '{}';
+          capturedBodies.push(
+            JSON.parse(rawBody) as {
+              model?: string;
+              format?: string;
+              options?: { num_ctx?: number; num_predict?: number };
+            },
+          );
+          return {
+            ok: true,
+            json: async () => ({
+              message: { role: 'assistant', content: '{"reply":"Fast reply"}' },
+            }),
+          };
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+    await provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:12b');
+    await provider.getChatCompletionWithMeta('sys', [], 'Hi', 'gemma4:latest');
+    expect(capturedBodies).toEqual([
+      {
+        model: 'gemma4:12b',
+        messages: expect.any(Array),
+        stream: false,
+        think: false,
+        options: { num_ctx: 8192, num_predict: 1024 },
+      },
+      {
+        model: 'gemma4:latest',
+        messages: expect.any(Array),
+        format: 'json',
+        stream: false,
+        think: false,
+        options: { num_ctx: 8192, num_predict: 1024 },
+      },
+    ]);
+  });
+
+  it('sorts installed/available local Ollama models ahead of uninstalled catalog tags in GET /ai/models', async () => {
+    const mockOllama = {
+      discoverStatus: jest.fn().mockResolvedValue({
+        reachable: true,
+        activeHost: 'http://127.0.0.1:11434',
+        hostsChecked: 1,
+        installedModels: ['gemma4:12b', 'gemma4:latest', 'gemma3:1b'],
+      }),
+    } as unknown as OllamaProviderService;
+
+    const aiService = new AiService(
+      mockOllama,
+      {} as GeminiProviderService,
+      {} as OpenAiProviderService,
+    );
+    const mapper = new AiChatMapper();
+    const mapped = mapper.toModelsDiscoveryResponse(
+      await aiService.discoverAvailableModels(),
+    );
+
+    const ollamaEntries = mapped.models.filter((m) => m.provider === 'ollama');
+    const firstUnavailableIdx = ollamaEntries.findIndex((m) => !m.available);
+    const lastAvailableIdx = ollamaEntries
+      .map((m) => m.available)
+      .lastIndexOf(true);
+
+    expect(lastAvailableIdx).toBeGreaterThanOrEqual(2);
+    expect(firstUnavailableIdx).toBeGreaterThan(lastAvailableIdx);
+    expect(
+      ollamaEntries.filter((m) => m.available).map((m) => m.model),
+    ).toEqual(['gemma4:12b', 'gemma4:latest', 'gemma3:1b']);
   });
 });

@@ -3796,3 +3796,59 @@ npx tsc --noEmit && npm test && npm run lint
      - **AI Assistant & Dashboard Sparkles Modal:** Confirm `Auto (My Order)` and active GA model buttons (`GPT-5.4 Nano`, `GPT-5.4 Mini`, etc.) match in both places with GBP calm copy and zero retired models.
      - **Money Hub:** Open **Accounts** (`Liquid Spendable £5,233.20` vs `Net Worth £9,618.20`), **Budgets** (`December 2026`, `Unified Allocation £609.30 of £1,270.00`), **Holiday Plans (1)** (`December Festive & Family Break`, `Safe Holiday Budget £1,628.00`), **Savings** (`6.0 mo` Emergency Fund Coverage, `Protected £4,200.00` / `Allocated £1,630.00`), **Bills**, and **Categories**.
      - **Transactions & Analytics:** Confirm `Secret Anniversary Gift` displays as `Private`, and switch **Analytics** between `My Share` (`-£335.30`) and `Household` (`-£483.00`).
+
+
+---
+
+## 2026-12-08 — Part C, Phase 11, Milestone 11.1: Frontend Financial Calendar, Recurring Bills & Income Sources Integration
+
+### What Was Changed
+
+- **Backend Code Changes:** None required — existing Phase 4 & Phase 5 endpoints (`GET /calendar/events`, `GET /calendar/projection`, `POST/PUT/DELETE /calendar/events`, `POST /calendar/events/:id/reconcile`, `GET/POST/PUT/DELETE /transactions/recurring`, `POST /transactions/recurring/:id/pay`, `GET/POST/PUT/DELETE /income-sources`) were already live and matched the new frontend services 1:1.
+- **Verification:** Confirmed zero backend regressions (`41/41` Jest suites, `295/295` tests passing in UTC and `TZ=Europe/London`) and live end-to-end persistence + `0` leftover QA teardown against local NestJS (`:3020`) + Supabase Cloud (`your-supabase-project-ref`) driven from the `Pixel_10_Pro` Android emulator (`finance-app/DOCS/ED-docs/cadence-prd/tests/milestone-11-1/`).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Run `finance-app-backend` (`npm run start:dev`) and open **Cadence → Money Hub → Calendar** as **Eduardo** (`primary.member@example.com`).
+2. Switch across **Month**, **Week**, and **Timeline** views, toggle **Personal ⇄ Household**, tap **+ Planned Event** to verify validation and non-balance-mutating calendar projections, and open **Bills (4)** and **Income (2)** to inspect recurring commitments and expected salary schedules.
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.1B: Local Ollama Chat Reliability, Response Normalization, MLX/Context Fix & Honest Model Availability
+
+### What Was Changed
+
+- **Resilient Agent Response & Tool-Call Normalization (`src/ai/services/ai-chat.service.ts`):**
+  - Added `parseAndNormalizeAgentResponse()`, `extractReplyString()`, `resolveNonEmptyReply()`, and `normalizeAgentActions()` so local models emitting alternate JSON keys (`response`, `message`, `answer`, `text`, `content`, nested `{ data | result | output }`), markdown-fenced JSON, plain non-JSON prose, or alternate tool-call shapes (`name`/`arguments`, `tool_calls`, string shorthand) always produce a valid non-empty `reply` and never render blank chat bubbles or crash with `500`.
+- **Native Ollama `/api/chat`, `think: false`, Apple MLX Detection, `num_ctx: 8192` & `120s` Timeout (`src/ai/providers/ollama-provider.service.ts`, `.env`, `.env.example`):**
+  - Switched `getChatCompletionWithMeta()` to Ollama's native `/api/chat` (`system` / `history` / `user` messages) with `think: false` (plus automatic one-time retry without `think` on older Ollama `400` responses).
+  - Read `details.runner === 'mlx'` during `/api/tags` discovery and omit grammar-constrained `format: 'json'` on Apple MLX models (`gemma4:12b`, `qwen3.5:4b`) to eliminate MLX JSON-sampler deadlocks while `AiChatService` safely parses raw or fenced JSON.
+  - Added `options: { num_ctx: 8192, num_predict: 1024 }` (configurable via `OLLAMA_NUM_CTX`) so Cadence's ~3,500–4,600 token financial context is never silently truncated at Ollama's default 4,096-token window.
+  - Raised `DEFAULT_REQUEST_TIMEOUT_MS` (and `.env` / `.env.example` `OLLAMA_REQUEST_TIMEOUT_MS`) from `25000` to `120000` (2 minutes) while keeping the offline-host probe fast at `1500ms`, and mapped `AbortError` and unreachable hosts cleanly to `ServiceUnavailableException` (`503`).
+  - Kept explicit local model selection strictly honest: explicitly picking an uninstalled model (e.g. `gemma4:e4b`) throws a clean `503 ServiceUnavailableException` naming installed local tags plus `ollama pull <tag>`, while `Auto`/default mode automatically falls back to installed Gemma 4 / Ollama tags.
+- **Installed-First Model Sorting (`src/ai/mappers/ai-chat.mapper.ts`):**
+  - Updated `toModelsDiscoveryResponse()` to sort installed/available local Ollama models ahead of uninstalled catalog tags.
+- **KV Prefix-Cache & Safe-to-Spend Prompt Optimization (`src/ai/core/prompts.ts`):**
+  - Removed second-by-second `timeStr` from the top of `buildSystemPrompt()`, placed dynamic `${contextSection}` after the static rules/tool catalog (dramatically improving KV prefix caching across Ollama, OpenAI, and Gemini), and labeled `get_dashboard_summary` explicitly as returning `Safe to Spend Today` with Personal-view default without redundant clarification prompts.
+- **Unit Tests & Proof-of-Work Evidence:**
+  - Updated `test/unit/ai-routing-fallback.spec.ts` and `test/unit/ai-chat.service.spec.ts` with full positive and negative coverage.
+  - Committed repeatable live verification runner, cURL guide, JSON output, and evidence report under `docs/ED-docs/cadence-prd/tests/milestone-11-1b/` and updated `docs/ED-docs/cadence-prd/tests/README.md`.
+
+### Tests Run & Verification Result
+
+- `npm run lint`: **PASS** (`0` errors, `0` warnings)
+- `npm run build`: **PASS** (`0` errors)
+- `npm test && TZ=Europe/London npm test`: **PASS** (`41/41` suites, `301/301` tests, `0` skipped)
+- `node docs/ED-docs/cadence-prd/tests/milestone-11-1b/run-milestone-11-1b-live-verification.mjs`: **PASS** (`10/10` live checks against local Mac Ollama & Supabase Cloud — `401`, `400`, installed-first discovery, honest `503` for uninstalled `gemma4:e4b`, `gemma4:latest` greeting & live `£9,618.20` balances, `Auto` Ollama fallback in `2.2s`, `gemma4:12b` MLX, and `qwen3.5:4b` MLX; `0` DB mutations, `0` external cloud LLM calls).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. **Rebuild and restart your local NestJS backend** (`cd finance-app-backend && npm run build && npm run start:prod` or restart your `:3020` terminal) so your phone talks to the new Milestone 11.1B build, and make sure Ollama is running on your Mac.
+2. Open the Cadence app on your phone/emulator and tap the **AI Assistant** tab at the bottom.
+3. Scroll the top model selector bar to the **Ollama** chips and confirm your **actually installed Mac models** (such as `Ollama Gemma 4 12B`, `Ollama qwen3.5:4b`, `Ollama gemma4:latest`, `Ollama gemma3:1b`) appear **first with bright green dots**, while uninstalled catalog models (`Ollama Gemma 4 E4B`, `Ollama Gemma 4 E2B`, `Ollama Llama 3.2 3B`) appear **after them with grey dots**.
+4. Tap **`Ollama gemma4:latest`** (green dot), type **`hello`**, and tap Send. Confirm a warm, populated assistant bubble appears within a few seconds (**never a blank grey bubble**).
+5. Ask **`What are my bank balances?`** using `Ollama gemma4:latest`. Confirm the assistant cites your **real live GBP (`£`) account balances** accurately (e.g. `HSBC Current`, `Lloyds Joint Bills`, `Marcus Emergency Fund`) instead of guessing or truncating.
+6. Test a heavier installed local model by tapping **`Ollama qwen3.5:4b`** or **`Ollama Gemma 4 12B`** and sending **`Hello there, what can you help me with?`**. Confirm it replies cleanly without timing out at 25 seconds or returning a raw `500` error.
+7. **Test the negative edge case:** Scroll right to an uninstalled local model with a grey dot (**`Ollama Gemma 4 E4B`**), tap it, and send **`hello`**. Confirm the pink error bubble tells you honestly that `gemma4:e4b` is not installed, lists your installed models, and shows `ollama pull gemma4:e4b` — without claiming your backend is offline or silently switching models behind your back.
+8. Tap **`Auto (My Order)`** (with Local-First or your preferred order) and send **`hello`** to confirm automatic fallback selects your installed local Gemma 4 smoothly.

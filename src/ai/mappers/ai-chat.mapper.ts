@@ -830,6 +830,19 @@ export class AiChatMapper {
       }
     }
 
+    // Sort installed/available local Ollama models ahead of uninstalled catalog tags
+    const nonOllamaModels = mappedModels.filter(
+      (entry) => entry.provider !== 'ollama',
+    );
+    const ollamaModels = mappedModels.filter(
+      (entry) => entry.provider === 'ollama',
+    );
+    const orderedModels: AiModelOptionDto[] = [
+      ...nonOllamaModels,
+      ...ollamaModels.filter((entry) => entry.available),
+      ...ollamaModels.filter((entry) => !entry.available),
+    ];
+
     return {
       defaultProviderOrder: [...data.defaultProviderOrder],
       providerOrderPresets: data.presets.map((preset) => ({
@@ -847,7 +860,7 @@ export class AiChatMapper {
           defaultModel: data.providers.ollama.defaultModel,
         },
       },
-      models: mappedModels,
+      models: orderedModels,
     };
   }
 }

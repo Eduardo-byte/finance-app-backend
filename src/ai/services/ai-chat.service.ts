@@ -122,33 +122,15 @@ export class AiChatService {
       lastModelUsed = completion.modelUsed;
 
       console.log(`[Turn ${turn}] AI Copilot Agent Response:`, responseText);
-      const agentData = this.cleanAndParseJson(
-        responseText,
-      ) as unknown as AgentData;
+      const agentData = this.parseAndNormalizeAgentResponse(responseText);
       lastAgentData = agentData;
 
-      let actions: AgentAction[] = [];
-      const unknownData = agentData as unknown;
-      if (
-        unknownData &&
-        typeof unknownData === 'object' &&
-        'type' in unknownData &&
-        'parameters' in unknownData
-      ) {
-        const singleAction = unknownData as unknown as AgentAction;
-        actions = [
-          {
-            type: singleAction.type,
-            parameters: singleAction.parameters,
-          },
-        ];
-      } else {
-        actions =
-          agentData.actions || (agentData.action ? [agentData.action] : []);
-      }
+      const actions = this.normalizeAgentActions(
+        agentData as unknown as Record<string, unknown>,
+      );
 
       if (actions.length === 0) {
-        reply = agentData.reply;
+        reply = this.resolveNonEmptyReply(agentData.reply, responseText);
         break;
       }
 
@@ -241,7 +223,10 @@ export class AiChatService {
     }
 
     // Hard anti-ghost-confirm guard: never tell the user to tap Confirm when no draft card is attached
-    const safeReply = stripGhostConfirmText(reply, false);
+    const safeReply = stripGhostConfirmText(
+      this.resolveNonEmptyReply(reply, ''),
+      false,
+    );
 
     return this.aiChatMapper.toChatResponse({
       reply: safeReply,
@@ -272,6 +257,159 @@ export class AiChatService {
     fetchedState: FetchedState,
   ): AiActionDraft {
     return this.aiChatMapper.toActionDraft(action, fetchedState);
+  }
+
+  private normalizeSingleAction(raw: unknown): AgentAction | null {
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      return { type: raw.trim(), parameters: {} };
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return null;
+    }
+    const obj = raw as Record<string, unknown>;
+    const fnObj =
+      obj.function && typeof obj.function === 'object'
+        ? (obj.function as Record<string, unknown>)
+        : null;
+    const rawType =
+      obj.type ?? obj.name ?? obj.tool ?? obj.action ?? fnObj?.name;
+    if (typeof rawType !== 'string' || rawType.trim().length === 0) {
+      return null;
+    }
+    const rawParams =
+      obj.parameters ??
+      obj.arguments ??
+      obj.args ??
+      obj.params ??
+      fnObj?.arguments;
+    let parameters: Record<string, unknown> = {};
+    if (
+      rawParams &&
+      typeof rawParams === 'object' &&
+      !Array.isArray(rawParams)
+    ) {
+      parameters = rawParams as Record<string, unknown>;
+    } else if (
+      typeof rawParams === 'string' &&
+      rawParams.trim().startsWith('{')
+    ) {
+      try {
+        const parsedParams = JSON.parse(rawParams) as unknown;
+        if (
+          parsedParams &&
+          typeof parsedParams === 'object' &&
+          !Array.isArray(parsedParams)
+        ) {
+          parameters = parsedParams as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore malformed argument string; keep empty parameters
+      }
+    }
+    return { type: rawType.trim(), parameters };
+  }
+
+  private normalizeAgentActions(
+    record: Record<string, unknown>,
+  ): AgentAction[] {
+    if (!record || typeof record !== 'object') {
+      return [];
+    }
+    if ('type' in record && 'parameters' in record) {
+      const single = this.normalizeSingleAction(record);
+      return single ? [single] : [];
+    }
+    const rawList = Array.isArray(record.actions)
+      ? record.actions
+      : Array.isArray(record.tool_calls)
+        ? record.tool_calls
+        : record.action
+          ? [record.action]
+          : [];
+    return rawList
+      .map((item) => this.normalizeSingleAction(item))
+      .filter((item): item is AgentAction => item !== null);
+  }
+
+  private extractReplyString(
+    record: Record<string, unknown>,
+  ): string | undefined {
+    const candidateKeys = [
+      'reply',
+      'response',
+      'message',
+      'answer',
+      'text',
+      'content',
+    ] as const;
+
+    for (const key of candidateKeys) {
+      const val = record[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return val.trim();
+      }
+    }
+
+    // Handle nested wrappers occasionally returned by local models (e.g. { data: { reply: "..." } })
+    const nested = record.data ?? record.result ?? record.output;
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      return this.extractReplyString(nested as Record<string, unknown>);
+    }
+
+    return undefined;
+  }
+
+  private resolveNonEmptyReply(
+    candidate: unknown,
+    rawFallback: string,
+  ): string {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim();
+    }
+    const trimmedRaw = rawFallback.trim();
+    if (
+      trimmedRaw.length > 0 &&
+      !trimmedRaw.startsWith('{') &&
+      !trimmedRaw.startsWith('[')
+    ) {
+      return trimmedRaw;
+    }
+    return 'I processed your request, but the selected AI model returned an empty reply. Please try asking again or switch models above.';
+  }
+
+  /**
+   * Parses structured agent JSON while tolerating key drift (e.g. local Ollama
+   * models emitting {"response": "..."} or {"message": "..."} instead of
+   * {"reply": "..."}) as well as plain prose responses without crashing.
+   */
+  private parseAndNormalizeAgentResponse(rawText: string): AgentData {
+    const trimmed = (rawText ?? '').trim();
+    if (!trimmed) {
+      return {
+        reply:
+          "I didn't receive a response from that AI model. Please try again or switch models above.",
+        actions: [],
+        choices: null,
+        nextSteps: null,
+      };
+    }
+
+    try {
+      const parsed = this.cleanAndParseJson(trimmed);
+      const normalizedReply = this.extractReplyString(parsed) ?? '';
+      return {
+        ...(parsed as unknown as AgentData),
+        reply: normalizedReply,
+      };
+    } catch {
+      // Local models occasionally answer in plain text despite format='json'; treat as a direct reply
+      return {
+        reply: trimmed,
+        actions: [],
+        choices: null,
+        nextSteps: null,
+      };
+    }
   }
 
   /**

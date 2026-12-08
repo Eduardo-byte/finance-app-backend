@@ -1,10 +1,10 @@
-# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–10)
+# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–11.1B)
 
 - **Updated:** 2026-12-08
-- **Branch:** `docs/verification-protocol-and-phase10-evidence (branched off develop)`
-- **Completed PRD Scope Covered:** **42 / 42 completed milestones** (`Phases 0–10`: Part A, Part B, Part B2, and Phase 10 of Part C)
-- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **41/41 suites (295/295 tests)** in both UTC & `TZ=Europe/London`
-- **Live HTTP + Supabase Cloud RLS Gate:** **`160/160` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external AI calls)**
+- **Branch:** `feat/11.1b-local-ollama-reliability (branched off develop)`
+- **Completed PRD Scope Covered:** **44 / 44 completed milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B`)
+- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **41/41 suites (301/301 tests)** in both UTC & `TZ=Europe/London`
+- **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`170/170` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
 
 ---
 
@@ -22,6 +22,7 @@
 | **phase-9** | Milestones 9.1–9.2 | `13/13` PASS | `CLEANED` | [Evidence](./phase-9/phase-9-evidence.md) · [Runner](./phase-9/run-phase-9-live-verification.mjs) · [cURL](./phase-9/curl-commands.md) · [JSON](./phase-9/phase-9-live-verification-output.json) |
 | **phase-9b** | Milestones 9B.1–9B.5 | `9/9` PASS | `CLEANED` | [Evidence](./phase-9b/phase-9b-evidence.md) · [Runner](./phase-9b/run-phase-9b-live-verification.mjs) · [cURL](./phase-9b/curl-commands.md) · [JSON](./phase-9b/phase-9b-live-verification-output.json) |
 | **phase-10** | Milestones 10.1–10.5 | `38/38` PASS | `CLEANED` | [Evidence](./phase-10/phase-10-evidence.md) · [Runner](./phase-10/run-phase-10-live-verification.mjs) · [cURL](./phase-10/curl-commands.md) · [JSON](./phase-10/phase-10-live-verification-output.json) |
+| **milestone-11-1b** | Milestone 11.1B (Local Ollama Reliability, MLX/num_ctx, Honest 503 & 120s Timeout) | `10/10` PASS | `CLEANED` | [Evidence](./milestone-11-1b/milestone-11-1b-evidence.md) · [Runner](./milestone-11-1b/run-milestone-11-1b-live-verification.mjs) · [cURL](./milestone-11-1b/curl-commands.md) · [JSON](./milestone-11-1b/milestone-11-1b-live-verification-output.json) |
 
 ---
 

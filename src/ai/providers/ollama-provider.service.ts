@@ -1,14 +1,26 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AI_MODELS, resolveOllamaFallbackModels } from '../core/models';
 
 interface OllamaResponse {
   response?: string;
+  message?: {
+    role?: string;
+    content?: string;
+  };
+}
+
+interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
 }
 
 interface OllamaTagsResponse {
   models?: Array<{
     name?: string;
     model?: string;
+    details?: {
+      runner?: string;
+    };
   }>;
 }
 
@@ -17,6 +29,7 @@ export interface OllamaHostDiscoveryResult {
   activeHost: string | null;
   hostsChecked: number;
   installedModels: string[];
+  mlxModels?: string[];
 }
 
 export interface OllamaGenerationResult {
@@ -26,7 +39,9 @@ export interface OllamaGenerationResult {
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 1500;
-const DEFAULT_REQUEST_TIMEOUT_MS = 25000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 120000;
+const DEFAULT_NUM_CTX = 8192;
+const DEFAULT_NUM_PREDICT = 1024;
 
 @Injectable()
 export class OllamaProviderService {
@@ -83,6 +98,11 @@ export class OllamaProviderService {
       : DEFAULT_REQUEST_TIMEOUT_MS;
   }
 
+  private getNumCtx(): number {
+    const parsed = Number(process.env.OLLAMA_NUM_CTX);
+    return Number.isFinite(parsed) && parsed >= 4096 ? parsed : DEFAULT_NUM_CTX;
+  }
+
   private async fetchWithTimeout(
     url: string,
     options: RequestInit,
@@ -125,17 +145,23 @@ export class OllamaProviderService {
         }
 
         const payload = (await response.json()) as OllamaTagsResponse;
-        const installedModels = Array.isArray(payload.models)
-          ? payload.models
-              .map((entry) => (entry.name || entry.model || '').trim())
-              .filter((name) => name.length > 0)
-          : [];
+        const rawEntries = Array.isArray(payload.models) ? payload.models : [];
+        const installedModels = rawEntries
+          .map((entry) => (entry.name || entry.model || '').trim())
+          .filter((name) => name.length > 0);
+        const mlxModels = rawEntries
+          .filter(
+            (entry) => entry.details?.runner?.trim().toLowerCase() === 'mlx',
+          )
+          .map((entry) => (entry.name || entry.model || '').trim())
+          .filter((name) => name.length > 0);
 
         return {
           reachable: true,
           activeHost: baseUrl,
           hostsChecked: idx + 1,
           installedModels,
+          mlxModels,
         };
       } catch {
         // Host offline or timed out within 1.5s; try next configured host.
@@ -153,64 +179,196 @@ export class OllamaProviderService {
   private orderCandidateModels(
     requestedModel: string | undefined,
     installedModels: string[],
-  ): string[] {
+  ): {
+    candidates: string[];
+    explicitRequestMissing: boolean;
+    requestedTag: string | null;
+  } {
+    const trimmedRequest = requestedModel?.trim();
+    const isExplicitRequest = Boolean(
+      trimmedRequest && trimmedRequest.toLowerCase() !== 'default',
+    );
     const baseCandidates = resolveOllamaFallbackModels(
       requestedModel,
       this.getDefaultModel(),
     );
 
     if (installedModels.length === 0) {
-      return baseCandidates;
+      return {
+        candidates: baseCandidates,
+        explicitRequestMissing: false,
+        requestedTag: isExplicitRequest ? (trimmedRequest ?? null) : null,
+      };
     }
 
-    const installedLower = new Set(installedModels.map((m) => m.toLowerCase()));
-    const availableFirst = baseCandidates.filter((candidate) =>
-      installedLower.has(candidate.toLowerCase()),
-    );
-    const remaining = baseCandidates.filter(
-      (candidate) => !installedLower.has(candidate.toLowerCase()),
-    );
+    const installedByLower = new Map<string, string>();
+    for (const tag of installedModels) {
+      installedByLower.set(tag.toLowerCase(), tag);
+    }
 
-    return [...availableFirst, ...remaining];
+    const installedBase = baseCandidates
+      .map((candidate) => installedByLower.get(candidate.toLowerCase()))
+      .filter((tag): tag is string => Boolean(tag));
+
+    // When the user EXPLICITLY picked a local Ollama model (e.g. gemma4:e4b)
+    // and neither it nor its E4B<->E2B peer is installed on the host, report
+    // honestly with a clean 503 instead of silently running a different model.
+    if (isExplicitRequest) {
+      if (installedBase.length === 0) {
+        return {
+          candidates: [],
+          explicitRequestMissing: true,
+          requestedTag: trimmedRequest ?? null,
+        };
+      }
+      return {
+        candidates: installedBase,
+        explicitRequestMissing: false,
+        requestedTag: trimmedRequest ?? null,
+      };
+    }
+
+    // In Auto / default mode, prefer E4B <-> E2B if installed, then gracefully
+    // fall back to installed same-family gemma4 tags and finally any installed tag.
+    const ordered: string[] = [...installedBase];
+    const seen = new Set(ordered.map((tag) => tag.toLowerCase()));
+
+    const gemma4Installed = installedModels.filter((tag) =>
+      tag.toLowerCase().startsWith('gemma4'),
+    );
+    const preferredAutoTags = [
+      ...gemma4Installed.sort((a, b) => {
+        if (a.toLowerCase() === 'gemma4:latest') return -1;
+        if (b.toLowerCase() === 'gemma4:latest') return 1;
+        return a.localeCompare(b);
+      }),
+      ...installedModels,
+    ];
+
+    for (const tag of preferredAutoTags) {
+      const lower = tag.toLowerCase();
+      if (!seen.has(lower)) {
+        seen.add(lower);
+        ordered.push(tag);
+      }
+    }
+
+    return {
+      candidates: ordered.length > 0 ? ordered : baseCandidates,
+      explicitRequestMissing: false,
+      requestedTag: null,
+    };
   }
 
-  private async runGenerateWithFallback(
-    prompt: string,
+  private async postOllamaPayload(
+    endpointUrl: string,
+    payload: Record<string, unknown>,
+    requestTimeoutMs: number,
+  ): Promise<Response> {
+    const response = await this.fetchWithTimeout(
+      endpointUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+      requestTimeoutMs,
+    );
+
+    // Older Ollama daemons may return 400 if "think" is unknown — retry once cleanly without it.
+    if (response.status === 400 && 'think' in payload) {
+      const errText = await response.text();
+      if (/think|unknown field/i.test(errText)) {
+        const rest = { ...payload };
+        delete rest.think;
+        return this.fetchWithTimeout(
+          endpointUrl,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(rest),
+          },
+          requestTimeoutMs,
+        );
+      }
+      throw new Error(`Ollama API returned status 400: ${errText}`);
+    }
+
+    return response;
+  }
+
+  private async runOllamaWithFallback(
+    mode: 'generate' | 'chat',
+    input: { prompt?: string; messages?: OllamaChatMessage[] },
     requestedModel?: string,
   ): Promise<OllamaGenerationResult> {
     const discovery = await this.discoverStatus();
     if (!discovery.reachable || !discovery.activeHost) {
-      throw new Error(
-        `No reachable Ollama host found after checking ${discovery.hostsChecked} host(s).`,
+      throw new ServiceUnavailableException(
+        `Your local Ollama host could not be reached after checking ${discovery.hostsChecked} configured address(es). Make sure Ollama is running on your Mac or switch to Auto / Cloud models above.`,
       );
     }
 
-    const candidateModels = this.orderCandidateModels(
-      requestedModel,
-      discovery.installedModels,
-    );
+    const { candidates, explicitRequestMissing, requestedTag } =
+      this.orderCandidateModels(requestedModel, discovery.installedModels);
+
+    if (explicitRequestMissing && requestedTag) {
+      const installedPreview = discovery.installedModels.join(', ');
+      throw new ServiceUnavailableException(
+        `Model "${requestedTag}" is not installed on your local Ollama host. Installed models: ${installedPreview}. Run "ollama pull ${requestedTag}" or select one of your installed models above.`,
+      );
+    }
+
     const requestTimeoutMs = this.getRequestTimeoutMs();
-    const generateUrl = `${discovery.activeHost}/api/generate`;
+    const numCtx = this.getNumCtx();
+    const mlxModelSet = new Set(
+      (discovery.mlxModels ?? []).map((tag) => tag.toLowerCase()),
+    );
+    const endpointUrl =
+      mode === 'chat'
+        ? `${discovery.activeHost}/api/chat`
+        : `${discovery.activeHost}/api/generate`;
     let lastError: unknown = null;
 
-    for (const candidateModel of candidateModels) {
+    for (const candidateModel of candidates) {
       try {
+        const isMlxRunner = mlxModelSet.has(candidateModel.toLowerCase());
         console.log(
-          `[OllamaProvider] Attempting generation with model "${candidateModel}" at ${discovery.activeHost}...`,
+          `[OllamaProvider] Attempting ${mode} with model "${candidateModel}"${isMlxRunner ? ' (mlx)' : ''} at ${discovery.activeHost}...`,
         );
 
-        const response = await this.fetchWithTimeout(
-          generateUrl,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              model: candidateModel,
-              prompt,
-              format: 'json',
-              stream: false,
-            }),
-          },
+        // Ollama's Apple MLX runner can deadlock under grammar-constrained format:'json'
+        // on large prompts; omit format:'json' for MLX models and let AiChatService parse
+        // the JSON/codeblock safely. Always pass num_ctx >= 16384 so financial facts are
+        // never truncated at Ollama's default 4096-token window.
+        const requestBody: Record<string, unknown> =
+          mode === 'chat'
+            ? {
+                model: candidateModel,
+                messages: input.messages ?? [],
+                ...(isMlxRunner ? {} : { format: 'json' }),
+                stream: false,
+                think: false,
+                options: {
+                  num_ctx: numCtx,
+                  num_predict: DEFAULT_NUM_PREDICT,
+                },
+              }
+            : {
+                model: candidateModel,
+                prompt: input.prompt ?? '',
+                ...(isMlxRunner ? {} : { format: 'json' }),
+                stream: false,
+                think: false,
+                options: {
+                  num_ctx: numCtx,
+                  num_predict: DEFAULT_NUM_PREDICT,
+                },
+              };
+
+        const response = await this.postOllamaPayload(
+          endpointUrl,
+          requestBody,
           requestTimeoutMs,
         );
 
@@ -221,27 +379,48 @@ export class OllamaProviderService {
         }
 
         const resJson = (await response.json()) as OllamaResponse;
-        if (resJson.response?.trim()) {
+        const text =
+          (typeof resJson.message?.content === 'string'
+            ? resJson.message.content
+            : resJson.response) ?? '';
+
+        if (text.trim()) {
           return {
-            text: resJson.response.trim(),
+            text: text.trim(),
             modelUsed: candidateModel,
             hostUsed: discovery.activeHost,
           };
         }
 
         throw new Error('Ollama API returned an empty response');
-      } catch (err) {
-        lastError = err;
+      } catch (err: unknown) {
+        const isAbort =
+          err instanceof Error &&
+          (err.name === 'AbortError' || /aborted/i.test(err.message));
+        const normalizedErr: unknown = isAbort
+          ? new Error(
+              `Model "${candidateModel}" took longer than ${Math.round(requestTimeoutMs / 1000)}s to respond (local models can take extra time on cold load).`,
+            )
+          : err;
+        lastError = normalizedErr;
         console.warn(
           `[OllamaProvider] Model "${candidateModel}" failed on ${discovery.activeHost}:`,
-          err instanceof Error ? err.message : err,
+          normalizedErr instanceof Error
+            ? normalizedErr.message
+            : String(normalizedErr),
         );
       }
     }
 
-    throw lastError instanceof Error
-      ? lastError
-      : new Error('All candidate Ollama models failed.');
+    if (lastError instanceof ServiceUnavailableException) {
+      throw lastError;
+    }
+
+    const detail =
+      lastError instanceof Error ? lastError.message : 'Unknown local AI error';
+    throw new ServiceUnavailableException(
+      `Local Ollama could not complete this request (${detail}). Please try again or switch models above.`,
+    );
   }
 
   async getCompletionWithMeta(
@@ -249,8 +428,9 @@ export class OllamaProviderService {
     userPrompt: string,
     model?: string,
   ): Promise<OllamaGenerationResult> {
-    return this.runGenerateWithFallback(
-      `${systemPrompt}\n\n${userPrompt}`,
+    return this.runOllamaWithFallback(
+      'generate',
+      { prompt: `${systemPrompt}\n\n${userPrompt}` },
       model,
     );
   }
@@ -261,14 +441,25 @@ export class OllamaProviderService {
     message: string,
     model?: string,
   ): Promise<OllamaGenerationResult> {
-    const formattedHistory = history
-      .map(
-        (msg) =>
-          `${msg.role === 'user' ? 'User' : 'Assistant'}: ${msg.content}`,
-      )
-      .join('\n');
-    const fullPrompt = `${systemPrompt}\n\nChat History:\n${formattedHistory}\nUser: ${message}\n\nAssistant Response (JSON format only):`;
-    return this.runGenerateWithFallback(fullPrompt, model);
+    const messages: OllamaChatMessage[] = [
+      {
+        role: 'system',
+        content: `${systemPrompt}\n\nIMPORTANT: Always return a valid JSON object matching the Response Schema ("reply", "choices", "nextSteps", "actions"). When answering directly, put your plain-English UK GBP (£) answer in "reply". If the user asks for live figures not yet in CONFIRMED FINANCIAL FACTS (such as Safe to Spend Today), immediately emit the matching read tool in "actions" (e.g. {"reply":"","actions":[{"type":"get_dashboard_summary","parameters":{"view":"personal"}}]}) instead of asking for clarification.`,
+      },
+      ...history
+        .filter((msg) => typeof msg.content === 'string' && msg.content.trim())
+        .map((msg) => ({
+          role:
+            msg.role === 'assistant'
+              ? ('assistant' as const)
+              : msg.role === 'system'
+                ? ('system' as const)
+                : ('user' as const),
+          content: msg.content,
+        })),
+      { role: 'user', content: message },
+    ];
+    return this.runOllamaWithFallback('chat', { messages }, model);
   }
 
   async getCompletion(
