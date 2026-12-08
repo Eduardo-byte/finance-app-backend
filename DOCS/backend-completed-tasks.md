@@ -3721,3 +3721,20 @@ npx tsc --noEmit && npm test && npm run lint
 1. Apply `supabase/migrations/20261208140000_category_classification_defaults.sql` in Supabase Dashboard → SQL Editor, restart the NestJS backend (`npm run start:dev`), and reload **Cadence** (`r` in Metro).
 2. Open **Money Hub → Accounts**: verify **Liquid Spendable** vs **Total Net Worth**, UK bank labels (`HSBC`, `Chase`, `Lloyds`), `Joint 50/50`, `Protected` badges, and create/edit an account with purpose, credit/overdraft limit, and Safe-to-Spend switch.
 3. Open **Money Hub → Categories**: create or edit an Expense category with **Fixed / Essential** or **Variable / Discretionary** defaults and an **Income** category, then refresh to verify persistence in Supabase Cloud and read-only **Shared by Partner** visibility for partner-owned items.
+
+
+---
+
+## 2026-12-08 — Part C, Phase 10, Milestone 10.4: Frontend Budgets & Holiday Override Planner Integration + Live Backend Verification
+
+### What Was Changed
+
+- **Backend Code Changes:** None required — `GET /budgets?month=&year=`, `POST /budgets` (`23505 → 409 Conflict` duplicate guard shipped in Milestone 9B.5), `PUT /budgets` (`is_shared`, `expense_kind`), `prompts.ts` duplicate-budget guidance, and all `/temporary-budgets` + `/:id/affordability` endpoints were already live and aligned 1:1 with the upgraded frontend.
+- **Branching & Verification:** Created `feat/10.4-budgets-holiday-planner` off `develop`; confirmed zero regressions (**41/41 Jest suites, 295/295 tests passed**) and verified **4/4 live Supabase Cloud contracts** (Dec 2026: 5 budgets / 3 Shared / 1 Fixed; Nov 2026: 5 budgets; `December Festive & Family Break`: Safe Holiday Budget `£1,628.00`, Planned `£225.00`, Headroom `£1,403.00`, 11 breakdown lines).
+
+### How to Test This in the Frontend (Human User Guide)
+
+1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. Open **Money Hub → Budgets** as **Eduardo** (`primary.member@example.com`):
+   - Step between **December 2026** and **November 2026** using `<` / `>`, confirm clear `Dec 2026` / `Nov 2026` badges, filter `All | Personal | Shared`, check the **Unified Allocation** progress card, and create/edit a budget with `Shared Household` & `Fixed / Variable`.
+   - Switch to **Holiday Plans (1)**, expand **"How this is calculated"** on `December Festive & Family Break`, and create/edit a plan using quick presets (`Airport Parking`, `Car Rental`, `Groceries (away)`, etc.) while verifying standard monthly budgets stay completely unchanged.
