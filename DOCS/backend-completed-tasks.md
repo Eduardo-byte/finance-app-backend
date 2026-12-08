@@ -3663,3 +3663,22 @@ npx tsc --noEmit && npm test && npm run lint
    - Open **Transactions** & **Money Hub**: inspect your HSBC/Chase/Marcus/Lloyds Joint accounts, budgets, bills, savings goals, and verify you see `"Secret Anniversary Gift for Monica"` (`Private`) and do **not** see Monica's `"Secret Birthday Surprise for Eduardo"`.
 3. **As Monica (`partner.member@example.com`):**
    - Sign in on a second device/session and verify her Personal Safe to Spend (`£1,205.50`), symmetrical Couple Ledger (`You owe Eduardo £50.00`), her Monzo Personal & ISA accounts + shared Lloyds Joint, and that she sees her `"Secret Birthday Surprise for Eduardo"` while Eduardo's private gift is completely hidden by RLS.
+
+
+---
+
+## 2026-12-08 — Part C, Phase 10, Milestone 10.1: Frontend Dashboard Cockpit v2 Integration & Live Backend Contract Verification
+
+### What Was Changed
+
+- **Backend Code Changes:** None required — all 8 consumed backend endpoints (`GET /dashboard/summary?view=personal|household`, `GET /alerts?view=personal|household`, `POST /alerts/:id/dismiss`, `POST /settlements`, `GET /household`, `GET /household/joint-topup`, `GET /user/profile`, `GET /accounts`) were already live and matched the new frontend services 1:1.
+- **Branching & Verification:** Created `develop` off `main` and `feat/10.1-dashboard-cockpit-v2` off `develop`; verified zero backend regressions (**41/41 Jest suites, 295/295 tests passed**) and verified **8/8 live Supabase Cloud HTTP contracts** for Eduardo's seeded household data.
+
+### How to Test This in the Frontend (Human User Guide)
+
+1. Run the NestJS backend (`npm run start:dev`) and reload the **Cadence** app (`r` in Metro).
+2. Sign in as **Eduardo** (`primary.member@example.com`):
+   - Verify the **Personal ⇄ Household** switcher updates `Safe to Spend Today` (`£3,204.27` → `£4,118.27`) and tap **"How this is calculated"** to inspect all 11 breakdown rows.
+   - Check **Calm Notices** (8 active notices), dismiss one with `X`, and pull-to-refresh to verify persistence in Supabase.
+   - Check **Financial Resilience** (`£3,558.00` Active Debt, `6.0 mo` Emergency Fund, Barclaycard 0% Promo Expiry), **Joint Account Top-Up** (`£1,345.00` joint balance), and tap **Settle Up** on the **Couple Ledger** card (`Monica owes you £50.00`) to confirm live settlement recording via `POST /settlements`.
+3. Optionally test offline recovery by stopping the backend briefly on reload and confirming the calm error card with **Try Again** recovers cleanly once restarted.
