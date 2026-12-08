@@ -678,5 +678,98 @@ describe('Phase 9B, Milestone 9B.3 — 1:1 Service-Backed AI Write Actions, Univ
       { label: 'Eduardo', value: 'user-1' },
       { label: 'Monica', value: 'user-2' },
     ]);
+    expect('payerId' in draft).toBe(false);
+    const allocField = draft.editableFields?.find(
+      (f) => f.key === 'allocation_mode',
+    );
+    expect(allocField?.options).toEqual([
+      { label: '100% Mine', value: 'mine' },
+      { label: '50/50 Split', value: 'equal_split' },
+    ]);
+  });
+
+  it('gives edited payload priority over stale legacy flat keys and normalizes single_user -> mine', async () => {
+    const mocks = buildWritableServiceMocks();
+    mocks.categoriesService.getAll.mockResolvedValue([
+      { id: 'cat-old', name: 'Groceries', type: 'expense' },
+      { id: 'cat-new', name: 'Dining Out', type: 'expense' },
+    ]);
+    const { executor } = createExecutor(mocks);
+
+    await executor.executeConfirmedAction(
+      {
+        actionType: 'create_transaction',
+        accountId: 'acc-stale',
+        categoryId: 'cat-old',
+        payerId: '',
+        responsibility_type: 'personal',
+        allocationMode: 'single_user',
+        transfer_to_account_id: 'acc-stale-dest',
+        payload: {
+          amount: 18,
+          type: 'expense',
+          note: 'Edited coffee',
+          account_id: 'acc-edited',
+          category_id: 'cat-new',
+          paid_by_id: caller.id,
+          responsibility_type: 'reimbursable_split',
+          allocation_mode: 'equal_split',
+        },
+      },
+      caller,
+    );
+
+    expect(mocks.transactionsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        account_id: 'acc-edited',
+        category_id: 'cat-new',
+        paid_by_id: caller.id,
+        responsibility_type: 'reimbursable_split',
+        allocation_mode: 'equal_split',
+      }),
+      caller.id,
+    );
+    const firstTxArg = mocks.transactionsService.create.mock
+      .calls[0][0] as Record<string, unknown>;
+    expect(firstTxArg.transfer_to_account_id).toBeUndefined();
+
+    await executor.executeConfirmedAction(
+      {
+        actionType: 'create_transaction',
+        payload: {
+          amount: 10,
+          type: 'expense',
+          account_id: 'acc-1',
+          allocation_mode: 'single_user',
+          paid_by_id: '',
+        },
+      },
+      caller,
+    );
+    const secondTxArg = mocks.transactionsService.create.mock
+      .calls[1][0] as Record<string, unknown>;
+    expect(secondTxArg.allocation_mode).toBe('mine');
+    expect(secondTxArg.paid_by_id).toBeUndefined();
+
+    await executor.executeConfirmedAction(
+      {
+        actionType: 'create_budget',
+        payload: {
+          category_id: 'cat-old',
+          category_name: 'Dining Out',
+          amount: 250,
+          month: 12,
+          year: 2026,
+        },
+      },
+      caller,
+    );
+    expect(mocks.budgetsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category_id: 'cat-new',
+        amount: 250,
+      }),
+      caller.id,
+    );
   });
 });

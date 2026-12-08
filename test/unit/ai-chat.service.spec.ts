@@ -124,10 +124,10 @@ describe('AiChatService', () => {
         scope: 'shared',
         confidence: 0.95,
         needsConfirmation: true,
-        payerId: '',
-        allocatedUserId: '',
-        allocationMode: '',
       });
+      expect(result.payerId).toBeUndefined();
+      expect(result.allocatedUserId).toBeUndefined();
+      expect(result.allocationMode).toBeUndefined();
     });
 
     it('should fallback correctly if categories or accounts are not loaded', () => {
@@ -158,16 +158,16 @@ describe('AiChatService', () => {
         amount: 10,
         description: 'Monthly pay',
         categoryName: 'Salary',
-        categoryId: undefined,
-        accountId: undefined,
         type: 'income',
         scope: 'household',
         confidence: 0.95,
         needsConfirmation: true,
-        payerId: '',
-        allocatedUserId: '',
-        allocationMode: '',
       });
+      expect(result.categoryId).toBeUndefined();
+      expect(result.accountId).toBeUndefined();
+      expect(result.payerId).toBeUndefined();
+      expect(result.allocatedUserId).toBeUndefined();
+      expect(result.allocationMode).toBeUndefined();
     });
 
     it('should map create_account action to a draft', () => {

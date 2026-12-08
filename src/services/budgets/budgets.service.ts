@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { BudgetsMapper } from 'src/mappers/budgets/budgets.mapper';
 import {
   BudgetResponseDto,
@@ -57,8 +62,21 @@ export class BudgetsService {
   ): Promise<BudgetResponseDto> {
     const persistence = this.budgetsMapper.toCreatePersistence(body);
     this.validateBudgetFields(persistence);
-    const created = await this.budgetsRepository.create(persistence, userId);
-    return this.budgetsMapper.toResponse(created);
+    try {
+      const created = await this.budgetsRepository.create(persistence, userId);
+      return this.budgetsMapper.toResponse(created);
+    } catch (error: unknown) {
+      const pgCode =
+        error && typeof error === 'object' && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (pgCode === '23505') {
+        throw new ConflictException(
+          'You already have a budget for this category in that month. Edit the existing budget instead.',
+        );
+      }
+      throw error;
+    }
   }
 
   async update(

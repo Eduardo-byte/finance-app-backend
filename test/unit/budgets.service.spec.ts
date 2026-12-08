@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { BudgetsService } from 'src/services/budgets/budgets.service';
 import { BudgetsRepository } from 'src/repositories/budgets/budgets.repository';
@@ -63,6 +64,20 @@ describe('BudgetsService', () => {
       const result = await service.create(body, 'user-1');
       expect(repository.create).toHaveBeenCalledWith(body, 'user-1');
       expect(result).toEqual(mockResult);
+    });
+
+    it('maps Postgres 23505 duplicate budget violations to a friendly 409 ConflictException', async () => {
+      mockBudgetsRepository.create.mockRejectedValueOnce({
+        code: '23505',
+        message: 'duplicate key value violates unique constraint',
+      });
+
+      await expect(
+        service.create(
+          { category_id: 'cat-1', amount: 300, month: 12, year: 2026 },
+          'user-1',
+        ),
+      ).rejects.toThrow(ConflictException);
     });
   });
 

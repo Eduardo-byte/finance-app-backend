@@ -5,6 +5,7 @@ import {
   Put,
   Delete,
   Body,
+  Param,
   Query,
   UseGuards,
   Req,
@@ -53,8 +54,25 @@ export class AccountTypesController {
     return this.accountTypesService.update(accountTypeId, body, req.user.id);
   }
 
+  @Put(':id')
+  async updateByParam(
+    @Param('id') id: string,
+    @Body() body: UpdateAccountTypeDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.accountTypesService.update(id, body, req.user.id);
+  }
+
   @Delete()
   async delete(@Query('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.accountTypesService.delete(id, req.user.id);
+  }
+
+  @Delete(':id')
+  async deleteByParam(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.accountTypesService.delete(id, req.user.id);
   }
 }

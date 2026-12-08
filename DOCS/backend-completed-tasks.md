@@ -3598,3 +3598,35 @@ npx tsc --noEmit && npm test && npm run lint
 2. In **AI Assistant** (or the **Dashboard / Transactions / Money Hub / Analytics AI modal**), ask `"Log a £25 split dinner from HSBC"` and tap **Edit** on the draft card:
    - Verify you can edit **Type** (`Expense | Income | Transfer | Refund`), **Account**, **Transfer To** (when Transfer is selected), **Category**, **Date**, **Paid By** (when linked with partner), **Responsibility** (`Personal | Agreed | Split`), **Split** (`100% Mine | 50/50 Split`), and **Privacy Scope** (`Household | Shared | Private`).
 3. Tap **Confirm** while on **Transactions**, **Money Hub** (any tab), **Analytics**, or **Dashboard**, close the modal, and confirm the current screen refreshes immediately without switching tabs.
+
+
+---
+
+## 2026-12-08 — Phase 9B, Milestone 9B.5: Pre-Part-C Audit Bug-Fix & Hardening Pass
+
+### What Was Changed
+
+- **AI Draft Confirmation Fidelity & Canonical Split Mode:**
+  - Updated `src/ai/services/ai-tool-executor.service.ts` so `executeConfirmedAction()` gives edited `payload` strict priority over legacy flat fallback keys (preventing stale `accountId`/`categoryId`/`payerId`/`responsibility_type`/`transfer_to_account_id` from clobbering user edits), normalizes legacy `allocation_mode: "single_user"` to `"mine"` / `"partner"`, omits empty-string `paid_by_id` (fixing personal AI transactions being saved as Joint Pool `null`), strips `transfer_to_account_id` on non-transfer types, and re-resolves `category_id` when `category_name` is edited on `create_budget`.
+  - Updated `src/ai/core/draft-builder.ts` to emit canonical `allocation_mode: "mine"` and omit empty-string legacy top-level fields (`payerId`, `allocatedUserId`, `allocationMode`, `transfer_to_account_id`).
+  - Updated `src/ai/core/prompts.ts` to use `"mine"|"equal_split"|"partner"` and prefer `update_budget` when a budget already exists for that category and month/year.
+- **Route Parity & Duplicate Budget `409 Conflict`:**
+  - Added `@Put(':id')` and `@Delete(':id')` handlers alongside `?id=` query routes in `src/controllers/account-types/account-types.controller.ts` and `src/controllers/expense-natures/expense-natures.controller.ts` (eliminating `404` errors from `CategoriesTab`).
+  - Mapped Postgres `23505` unique-constraint violations in `src/services/budgets/budgets.service.ts` (`create()`) to a calm `409 ConflictException`.
+- **Unit Tests:** Expanded `test/unit/ai-write-actions.spec.ts`, `test/unit/ai-chat.service.spec.ts`, and `test/unit/budgets.service.spec.ts`.
+
+### Verification Result
+
+- Backend Jest (default TZ & `TZ=Europe/London`): **41/41 suites passed (294/294 tests)**; ESLint: **0 errors / 0 warnings**; `nest build`: **0 errors**.
+- **Live Supabase Cloud Smoke Checks (`PORT=3969`, 4/4 passed with clean teardown):**
+  1. `POST` / `PUT /:id` / `DELETE /:id` `/account-types` succeeded (zero `404`s).
+  2. `POST` / `PUT /:id` / `DELETE /:id` `/expense-natures` succeeded (zero `404`s).
+  3. Duplicate same-month budget returned HTTP `409` with friendly message (`"You already have a budget for this category in that month. Edit the existing budget instead."`).
+  4. `POST /ai/confirm-action` (`create_transaction`) preserved edited `payload` over stale legacy keys and saved personal `paid_by_id = userId` (not `null`).
+
+### How to Test This in the Frontend
+
+1. Restart your NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. In **Money Hub → Categories**, switch to **Natures** and **Account Types**: create a test item, edit its name, and delete it — confirm all actions succeed with zero `404` errors.
+3. In **Money Hub → Budgets**, try adding a duplicate budget for an existing category in the current month (e.g., Dining Out in Dec 2026) — confirm you see the clear message telling you to edit the existing budget instead of `"Bad Request"` or a crash.
+4. In **AI Assistant**, draft a coffee expense, tap **Edit**, change the **Account**, **Category**, or **50/50 Split**, tap **Confirm**, and verify your exact edited values appear on the saved transaction (and normal personal expenses show paid by you, not Joint Pool).

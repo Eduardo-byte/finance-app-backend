@@ -717,8 +717,8 @@ export class AiToolExecutorService {
     }
 
     if (actionType === 'create_account') {
+      // Legacy flat keys act as fallback only — edited universal `payload` always wins
       payload = {
-        ...payload,
         ...(rawDraft.name !== undefined ? { name: rawDraft.name } : {}),
         ...(rawDraft.account_type !== undefined
           ? { type: rawDraft.account_type }
@@ -735,10 +735,13 @@ export class AiToolExecutorService {
         ...(rawDraft.account_purpose !== undefined
           ? { account_purpose: rawDraft.account_purpose }
           : {}),
+        ...payload,
       };
     } else if (actionType === 'create_transaction') {
+      // Legacy flat keys act as fallback only — edited universal `payload` always wins
+      const legacyNonEmpty = (val: unknown) =>
+        typeof val === 'string' ? val.trim() !== '' : val !== undefined;
       payload = {
-        ...payload,
         ...(rawDraft.amount !== undefined ? { amount: rawDraft.amount } : {}),
         ...(rawDraft.type !== undefined ? { type: rawDraft.type } : {}),
         ...(rawDraft.description !== undefined
@@ -746,36 +749,37 @@ export class AiToolExecutorService {
           : rawDraft.note !== undefined
             ? { note: rawDraft.note }
             : {}),
-        ...(rawDraft.categoryId !== undefined
+        ...(legacyNonEmpty(rawDraft.categoryId)
           ? { category_id: rawDraft.categoryId }
           : {}),
-        ...(rawDraft.categoryName !== undefined
+        ...(legacyNonEmpty(rawDraft.categoryName)
           ? { category_name: rawDraft.categoryName }
           : {}),
-        ...(rawDraft.accountId !== undefined
+        ...(legacyNonEmpty(rawDraft.accountId)
           ? { account_id: rawDraft.accountId }
           : {}),
-        ...(rawDraft.savingGoalId !== undefined
+        ...(legacyNonEmpty(rawDraft.savingGoalId)
           ? { saving_goal_id: rawDraft.savingGoalId }
           : {}),
         ...(rawDraft.scope !== undefined ? { scope: rawDraft.scope } : {}),
         ...(rawDraft.date !== undefined ? { date: rawDraft.date } : {}),
-        ...(rawDraft.payerId !== undefined
+        ...(legacyNonEmpty(rawDraft.payerId)
           ? { paid_by_id: rawDraft.payerId }
           : {}),
-        ...(rawDraft.allocatedUserId !== undefined
+        ...(legacyNonEmpty(rawDraft.allocatedUserId)
           ? { allocated_user_id: rawDraft.allocatedUserId }
           : {}),
-        ...(rawDraft.allocationMode !== undefined
+        ...(legacyNonEmpty(rawDraft.allocationMode)
           ? { allocation_mode: rawDraft.allocationMode }
           : {}),
-        ...(rawDraft.responsibility_type !== undefined
+        ...(legacyNonEmpty(rawDraft.responsibility_type)
           ? { responsibility_type: rawDraft.responsibility_type }
           : {}),
-        ...(rawDraft.transfer_to_account_id !== undefined
+        ...(legacyNonEmpty(rawDraft.transfer_to_account_id)
           ? { transfer_to_account_id: rawDraft.transfer_to_account_id }
           : {}),
         ...(rawDraft.status !== undefined ? { status: rawDraft.status } : {}),
+        ...payload,
       };
     } else if (Object.keys(payload).length === 0) {
       payload = { ...rawDraft };
@@ -982,18 +986,37 @@ export class AiToolExecutorService {
             )) || '';
         }
 
-        const rawAllocMode = getStringParam(payload, ['allocation_mode']);
-        const allocatedUserId = getStringParam(payload, ['allocated_user_id']);
+        const rawAllocMode = getStringParam(payload, [
+          'allocation_mode',
+        ]).trim();
+        const allocatedUserId = getStringParam(payload, [
+          'allocated_user_id',
+        ]).trim();
         const normalizedAllocMode =
-          rawAllocMode === 'single_user' && allocatedUserId
-            ? allocatedUserId === user.id
-              ? 'mine'
-              : 'partner'
+          rawAllocMode === 'single_user'
+            ? allocatedUserId && allocatedUserId !== user.id
+              ? 'partner'
+              : 'mine'
             : rawAllocMode || undefined;
+
+        const explicitPaidById =
+          payload.paid_by_id === null
+            ? null
+            : typeof payload.paid_by_id === 'string' &&
+                payload.paid_by_id.trim().length > 0
+              ? payload.paid_by_id.trim()
+              : undefined;
+
+        const transferToId =
+          txType === 'transfer'
+            ? getStringParam(payload, ['transfer_to_account_id']).trim()
+            : '';
 
         const txBody: Record<string, unknown> = {
           account_id: accountId,
-          ...(categoryId ? { category_id: categoryId } : {}),
+          ...(txType !== 'transfer' && categoryId
+            ? { category_id: categoryId }
+            : {}),
           amount,
           type: txType === 'saving' ? 'transfer' : txType,
           date: getStringParam(
@@ -1013,15 +1036,13 @@ export class AiToolExecutorService {
             'personal',
           ),
           status: getStringParam(payload, ['status'], 'posted'),
-          ...(payload.paid_by_id !== undefined
-            ? { paid_by_id: payload.paid_by_id }
+          ...(explicitPaidById !== undefined
+            ? { paid_by_id: explicitPaidById }
             : {}),
           ...(normalizedAllocMode
             ? { allocation_mode: normalizedAllocMode }
             : {}),
-          ...(payload.transfer_to_account_id
-            ? { transfer_to_account_id: payload.transfer_to_account_id }
-            : {}),
+          ...(transferToId ? { transfer_to_account_id: transferToId } : {}),
         };
 
         const created = await svc.create(txBody, user.id);
@@ -1101,13 +1122,33 @@ export class AiToolExecutorService {
           'category',
           'categoryName',
         ]).trim();
-        if (!categoryId && categoryName) {
-          categoryId =
-            (await this.resolveCategoryIdByName(
-              categoryName,
-              'expense',
-              user.id,
-            )) || '';
+        if (categoryName) {
+          let existingMatchesName = false;
+          if (categoryId && this.categoriesService) {
+            const allCategories: Record<string, unknown>[] =
+              await this.categoriesService
+                .getAll(user.id)
+                .then((rows) => rows as Record<string, unknown>[])
+                .catch(() => []);
+            const matched = allCategories.find(
+              (c) => typeof c.id === 'string' && c.id === categoryId,
+            );
+            if (
+              matched &&
+              typeof matched.name === 'string' &&
+              matched.name.trim().toLowerCase() === categoryName.toLowerCase()
+            ) {
+              existingMatchesName = true;
+            }
+          }
+          if (!categoryId || !existingMatchesName) {
+            categoryId =
+              (await this.resolveCategoryIdByName(
+                categoryName,
+                'expense',
+                user.id,
+              )) || categoryId;
+          }
         }
         const amount = getFloatParam(payload, ['amount', 'limit'], 0);
         const month = getIntParam(payload, ['month'], now.getUTCMonth() + 1);

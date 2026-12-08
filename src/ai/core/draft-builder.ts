@@ -490,9 +490,10 @@ export function buildUniversalActionDraft(
         key: 'allocation_mode',
         label: 'Split Mode',
         fieldType: 'select',
-        value: allocationMode || 'single_user',
+        value:
+          allocationMode === 'single_user' ? 'mine' : allocationMode || 'mine',
         options: [
-          { label: '100% Mine', value: 'single_user' },
+          { label: '100% Mine', value: 'mine' },
           { label: '50/50 Split', value: 'equal_split' },
         ],
       },
@@ -520,21 +521,28 @@ export function buildUniversalActionDraft(
       payload,
       confidence: 0.95,
       needsConfirmation: true,
-      // Legacy flat TransactionDraftCard keys
+      // Legacy flat TransactionDraftCard keys (omit empty strings so they never clobber payload)
       amount: amountVal,
       description,
       categoryName,
-      categoryId,
-      accountId,
-      savingGoalId,
+      ...(categoryId ? { categoryId } : {}),
+      ...(accountId ? { accountId } : {}),
+      ...(savingGoalId ? { savingGoalId } : {}),
       type: txType,
       scope,
       date,
-      payerId,
-      allocatedUserId,
-      allocationMode,
+      ...(payerId ? { payerId } : {}),
+      ...(allocatedUserId ? { allocatedUserId } : {}),
+      ...(allocationMode
+        ? {
+            allocationMode:
+              allocationMode === 'single_user' ? 'mine' : allocationMode,
+          }
+        : {}),
       responsibility_type: responsibilityType,
-      transfer_to_account_id: transferToAccountId,
+      ...(transferToAccountId
+        ? { transfer_to_account_id: transferToAccountId }
+        : {}),
       status,
     };
   }

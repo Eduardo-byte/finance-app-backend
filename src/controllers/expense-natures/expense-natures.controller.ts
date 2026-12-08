@@ -5,6 +5,7 @@ import {
   Put,
   Delete,
   Body,
+  Param,
   Query,
   UseGuards,
   Req,
@@ -57,8 +58,25 @@ export class ExpenseNaturesController {
     );
   }
 
+  @Put(':id')
+  async updateByParam(
+    @Param('id') id: string,
+    @Body() body: UpdateExpenseNatureDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.expenseNaturesService.update(id, body, req.user.id);
+  }
+
   @Delete()
   async delete(@Query('id') id: string, @Req() req: AuthenticatedRequest) {
+    return this.expenseNaturesService.delete(id, req.user.id);
+  }
+
+  @Delete(':id')
+  async deleteByParam(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.expenseNaturesService.delete(id, req.user.id);
   }
 }
