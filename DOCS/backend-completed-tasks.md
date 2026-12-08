@@ -3701,3 +3701,23 @@ npx tsc --noEmit && npm test && npm run lint
    - Update and save **Payday & Reporting Cycle** (`Payday Day`, `Minimum Safe Buffer`, `Weekend & UK Bank Holiday Shift`, `Reporting Cycle Mode`) and return to **Dashboard** to verify live recalculation.
    - Adjust **Calm Alert Preferences** (`90/60/30/7`-day promo chips, bill reminder days, low balance threshold, and 4 toggles), save, and pull-to-refresh to verify cloud persistence.
    - Verify **Partner Household Sharing** displays **Monica** cleanly through the backend `/household` API (zero direct `supabase.from()` table calls).
+
+
+---
+
+## 2026-12-08 — Part C, Phase 10, Milestone 10.3: Category Classification Defaults Migration, Backend DTO/Mapper & Live Accounts/Categories Verification
+
+### What Was Changed
+
+- **Branching:** Created `feat/10.3-accounts-categories-v2` off `develop`.
+- **Database Migration (`supabase/migrations/20261208140000_category_classification_defaults.sql`):**
+  - Added idempotent columns `default_expense_kind TEXT NOT NULL DEFAULT 'variable' CHECK (default_expense_kind IN ('fixed', 'variable'))` and `default_priority TEXT NOT NULL DEFAULT 'discretionary' CHECK (default_priority IN ('essential', 'discretionary'))` to `public.categories`.
+- **Backend DTO & Mapper (`src/models/categories.dto.ts`, `src/mappers/categories/categories.mapper.ts`):**
+  - Added strict `class-validator` validation for `default_expense_kind` and `default_priority` on `CreateCategoryDto` & `UpdateCategoryDto`, wired both columns through `CategoriesMapper.pickAllowedColumns()`, and removed the non-existent `color` persistence mapping.
+- **Verification:** Updated `test/unit/dto-mappers-batch1.spec.ts`; passed **41/41 Jest suites (295/295 tests)**, ESLint 0/0, `nest build`, and **4/4 live Cloud read contract checks** (`GET /accounts`, `GET /categories`, `GET /expense-natures`, `GET /account-types`).
+
+### How to Test This in the Frontend (Human User Guide)
+
+1. Apply `supabase/migrations/20261208140000_category_classification_defaults.sql` in Supabase Dashboard → SQL Editor, restart the NestJS backend (`npm run start:dev`), and reload **Cadence** (`r` in Metro).
+2. Open **Money Hub → Accounts**: verify **Liquid Spendable** vs **Total Net Worth**, UK bank labels (`HSBC`, `Chase`, `Lloyds`), `Joint 50/50`, `Protected` badges, and create/edit an account with purpose, credit/overdraft limit, and Safe-to-Spend switch.
+3. Open **Money Hub → Categories**: create or edit an Expense category with **Fixed / Essential** or **Variable / Discretionary** defaults and an **Income** category, then refresh to verify persistence in Supabase Cloud and read-only **Shared by Partner** visibility for partner-owned items.

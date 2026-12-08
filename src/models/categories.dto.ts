@@ -1,6 +1,12 @@
 import { IsIn, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export const CATEGORY_TYPES = ['income', 'expense'] as const;
+export const CATEGORY_EXPENSE_KINDS = ['fixed', 'variable'] as const;
+export const CATEGORY_PRIORITIES = ['essential', 'discretionary'] as const;
+
+export type CategoryType = (typeof CATEGORY_TYPES)[number];
+export type CategoryExpenseKind = (typeof CATEGORY_EXPENSE_KINDS)[number];
+export type CategoryPriority = (typeof CATEGORY_PRIORITIES)[number];
 
 export class CreateCategoryDto {
   @IsString()
@@ -11,15 +17,23 @@ export class CreateCategoryDto {
   @IsIn(CATEGORY_TYPES, {
     message: 'Invalid category type. Expected income or expense.',
   })
-  type?: string;
+  type?: CategoryType;
 
   @IsOptional()
   @IsString()
   icon?: string | null;
 
   @IsOptional()
-  @IsString()
-  color?: string | null;
+  @IsIn(CATEGORY_EXPENSE_KINDS, {
+    message: 'Invalid default_expense_kind. Expected fixed or variable.',
+  })
+  default_expense_kind?: CategoryExpenseKind;
+
+  @IsOptional()
+  @IsIn(CATEGORY_PRIORITIES, {
+    message: 'Invalid default_priority. Expected essential or discretionary.',
+  })
+  default_priority?: CategoryPriority;
 }
 
 export class UpdateCategoryDto {
@@ -36,15 +50,23 @@ export class UpdateCategoryDto {
   @IsIn(CATEGORY_TYPES, {
     message: 'Invalid category type. Expected income or expense.',
   })
-  type?: string;
+  type?: CategoryType;
 
   @IsOptional()
   @IsString()
   icon?: string | null;
 
   @IsOptional()
-  @IsString()
-  color?: string | null;
+  @IsIn(CATEGORY_EXPENSE_KINDS, {
+    message: 'Invalid default_expense_kind. Expected fixed or variable.',
+  })
+  default_expense_kind?: CategoryExpenseKind;
+
+  @IsOptional()
+  @IsIn(CATEGORY_PRIORITIES, {
+    message: 'Invalid default_priority. Expected essential or discretionary.',
+  })
+  default_priority?: CategoryPriority;
 }
 
 export interface CategoryResponseDto {
@@ -53,7 +75,8 @@ export interface CategoryResponseDto {
   name?: string;
   type?: string;
   icon?: string | null;
-  color?: string | null;
+  default_expense_kind?: CategoryExpenseKind;
+  default_priority?: CategoryPriority;
   created_at?: string;
   [key: string]: unknown;
 }

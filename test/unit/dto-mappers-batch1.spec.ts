@@ -310,20 +310,51 @@ describe('Batch 1 DTO ValidationPipe & Pure Mappers', () => {
         name: 'Groceries',
         type: 'expense',
         icon: 'tags',
+        default_expense_kind: 'variable',
+        default_priority: 'essential',
         user_id: 'spoof',
       });
-      expect(cat).toEqual({ name: 'Groceries', type: 'expense', icon: 'tags' });
+      expect(cat).toEqual({
+        name: 'Groceries',
+        type: 'expense',
+        icon: 'tags',
+        default_expense_kind: 'variable',
+        default_priority: 'essential',
+      });
       expect(
         new CategoriesMapper().toUpdatePersistence({
           id: 'cat-1',
           name: '  Food  ',
           type: 'expense',
+          default_expense_kind: 'fixed',
+          default_priority: 'essential',
           user_id: 'spoof',
         }),
-      ).toEqual({ name: 'Food', type: 'expense' });
+      ).toEqual({
+        name: 'Food',
+        type: 'expense',
+        default_expense_kind: 'fixed',
+        default_priority: 'essential',
+      });
 
       await expect(
         validateBody(CreateCategoryDto, { name: 'Bad', type: 'transfer' }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        validateBody(CreateCategoryDto, {
+          name: 'Bad Kind',
+          type: 'expense',
+          default_expense_kind: 'monthly',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        validateBody(CreateCategoryDto, {
+          name: 'Bad Priority',
+          type: 'expense',
+          default_priority: 'urgent',
+        }),
       ).rejects.toThrow(BadRequestException);
 
       const catUpdate = await validateBody(UpdateCategoryDto, {

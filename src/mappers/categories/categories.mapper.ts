@@ -43,8 +43,11 @@ export class CategoriesMapper {
     if (source.icon !== undefined) {
       payload.icon = source.icon;
     }
-    if (source.color !== undefined) {
-      payload.color = source.color;
+    if (source.default_expense_kind !== undefined) {
+      payload.default_expense_kind = source.default_expense_kind;
+    }
+    if (source.default_priority !== undefined) {
+      payload.default_priority = source.default_priority;
     }
 
     return payload;
