@@ -4,6 +4,7 @@ import {
   computeFileHash,
   extractPdfTextLocally,
   parseCsvRows,
+  parseDynamicBankPdf,
   parseUkDateToIso,
   parseUkMoneyToMinor,
   StatementParserRegistry,
@@ -305,5 +306,207 @@ describe('Statement Imports Schema & Local Parser Registry (Milestone 8.1)', () 
     await expect(
       extractPdfTextLocally(Buffer.from('not-a-real-pdf', 'utf8')),
     ).rejects.toThrow(/%PDF-/);
+  });
+
+  it('dynamically parses split-column multi-page PDFs with kerning gaps, FX lines, overdraft D, and 0p diff', () => {
+    const page1 = [
+      {
+        y: 620,
+        text: 'Account Summary',
+        fragments: [{ x: 360, right: 430, str: 'Account Summary' }],
+      },
+      {
+        y: 576,
+        text: 'Clos ing Balance  £950.00',
+        fragments: [
+          { x: 360, right: 423, str: 'Clos ing Balance' },
+          { x: 510, right: 547, str: '£950.00' },
+        ],
+      },
+      {
+        y: 394,
+        text: 'Dat e  Pay m e nt  t y p e  and  d e t ails  £ Paid  o ut  £ Paid  in  £ Balanc e',
+        fragments: [
+          { x: 53, right: 70, str: 'Dat e' },
+          { x: 117, right: 214, str: 'Pay m e nt  t y p e  and  d e t ails' },
+          { x: 350, right: 388, str: '£ Paid  o ut' },
+          { x: 438, right: 471, str: '£ Paid  in' },
+          { x: 513, right: 549, str: '£ Balanc e' },
+        ],
+      },
+      {
+        y: 366,
+        text: '01 Jun 26  BALANCE BROUGHT FORW  ARD  .  1,000.00',
+        fragments: [
+          { x: 53, right: 86, str: '01 Jun 26' },
+          { x: 140, right: 247, str: 'BALANCE BROUGHT FORW' },
+          { x: 247, right: 264, str: 'ARD' },
+          { x: 523, right: 551, str: '1,000.00' },
+        ],
+      },
+      {
+        y: 344,
+        text: "02 Jun 26  VIS  INT'L CARD SHOP",
+        fragments: [
+          { x: 53, right: 84, str: '02 Jun 26' },
+          { x: 113, right: 125, str: 'VIS' },
+          { x: 140, right: 210, str: "INT'L CARD SHOP" },
+        ],
+      },
+      {
+        y: 332,
+        text: 'USD 24.00 @ 1.3157',
+        fragments: [{ x: 140, right: 209, str: 'USD 24.00 @ 1.3157' }],
+      },
+      {
+        y: 320,
+        text: 'Visa Rate  18.24',
+        fragments: [
+          { x: 140, right: 171, str: 'Visa Rate' },
+          { x: 371, right: 389, str: '18.24' },
+        ],
+      },
+      {
+        y: 300,
+        text: '03 Jun 26  CR  ACME EMPLOYER',
+        fragments: [
+          { x: 53, right: 84, str: '03 Jun 26' },
+          { x: 113, right: 123, str: 'CR' },
+          { x: 140, right: 215, str: 'ACME EMPLOYER' },
+        ],
+      },
+      {
+        y: 288,
+        text: 'MONTHLY SALARY  500.00',
+        fragments: [
+          { x: 140, right: 200, str: 'MONTHLY SALARY' },
+          { x: 446, right: 470, str: '500.00' },
+        ],
+      },
+      {
+        y: 260,
+        text: 'BALANCE CARRIED FORW ARD  1,481.76',
+        fragments: [
+          { x: 140, right: 256, str: 'BALANCE CARRIED FORW ARD' },
+          { x: 523, right: 551, str: '1,481.76' },
+        ],
+      },
+    ];
+
+    const page2 = [
+      {
+        y: 616,
+        text: 'Date  Details  £ Paid out  £ Paid in  £ Balance',
+        fragments: [
+          { x: 53, right: 70, str: 'Date' },
+          { x: 117, right: 180, str: 'Details' },
+          { x: 350, right: 388, str: '£ Paid out' },
+          { x: 438, right: 471, str: '£ Paid in' },
+          { x: 513, right: 549, str: '£ Balance' },
+        ],
+      },
+      {
+        y: 596,
+        text: 'BALANCE BROUGHT FORWARD  1,481.76',
+        fragments: [
+          { x: 140, right: 260, str: 'BALANCE BROUGHT FORWARD' },
+          { x: 523, right: 551, str: '1,481.76' },
+        ],
+      },
+      {
+        y: 572,
+        text: '04 Jun 26  BP  RENT TRANSFER  1,667.83  186.07 D',
+        fragments: [
+          { x: 53, right: 84, str: '04 Jun 26' },
+          { x: 113, right: 124, str: 'BP' },
+          { x: 140, right: 210, str: 'RENT TRANSFER' },
+          { x: 359, right: 388, str: '1,667.83' },
+          { x: 529, right: 551, str: '186.07' },
+          { x: 555, right: 561, str: 'D' },
+        ],
+      },
+      {
+        y: 540,
+        text: '05 Jun 26  BALANCE CARRIED FORW ARD  186.07 D',
+        fragments: [
+          { x: 53, right: 84, str: '05 Jun 26' },
+          { x: 140, right: 256, str: 'BALANCE CARRIED FORW ARD' },
+          { x: 529, right: 551, str: '186.07' },
+          { x: 555, right: 561, str: 'D' },
+        ],
+      },
+    ];
+
+    const parsed = parseDynamicBankPdf('', [page1, page2]);
+    expect(parsed.openingBalanceMinor).toBe(100000);
+    expect(parsed.closingBalanceMinor).toBe(-18607);
+    expect(parsed.rows).toHaveLength(3);
+    expect(parsed.rows[0].amountMinor).toBe(-1824);
+    expect(parsed.rows[0].rawDescription).toContain('USD 24.00 @ 1.3157');
+    expect(parsed.rows[1].amountMinor).toBe(50000);
+    expect(parsed.rows[2].amountMinor).toBe(-166783);
+    expect(parsed.rows[2].balanceAfterMinor).toBe(-18607);
+    const netSum = parsed.rows.reduce((sum, r) => sum + r.amountMinor, 0);
+    expect(parsed.openingBalanceMinor! + netSum).toBe(
+      parsed.closingBalanceMinor,
+    );
+  });
+
+  it('dynamically parses stacked 3-line Chase UK PDFs and any unknown UK bank PDF via universal fallback', async () => {
+    const chaseStackedPdf = buildSyntheticPdfBuffer([
+      'J.P. Morgan Europe Limited - Chase UK',
+      'Opening balance  Money in  Money out  Closing balance',
+      '£0.00  £1,700.00  £1,700.00  £0.00',
+      'Date  Transaction details  Amount  Balance',
+      '01 Nov 2026 Opening balance  £0.00',
+      'From Example Account',
+      '02 Nov 2026  +£1,700.00  £1,700.00',
+      'Payment',
+      'To Example Saver',
+      '02 Nov 2026  -£1,700.00  £0.00',
+      'Transfer',
+      '30 Nov 2026 Closing balance  £0.00',
+      'Some useful information about FSCS protection',
+    ]);
+
+    const chaseParsed = await registry.parseStatement({
+      buffer: chaseStackedPdf,
+      fileName: 'statement-nov-2026.pdf',
+      accountId: 'acc-chase-1',
+    });
+    expect(chaseParsed.institution).toBe('chase');
+    expect(chaseParsed.openingBalanceMinor).toBe(0);
+    expect(chaseParsed.closingBalanceMinor).toBe(0);
+    expect(chaseParsed.reconciledBalanceDiffMinor).toBe(0);
+    expect(chaseParsed.rows).toHaveLength(2);
+    expect(chaseParsed.rows[0].rawDescription).toBe('From Example Account');
+    expect(chaseParsed.rows[0].amountMinor).toBe(170000);
+    expect(chaseParsed.rows[0].rawType).toBe('Payment');
+    expect(chaseParsed.rows[1].rawDescription).toBe('To Example Saver');
+    expect(chaseParsed.rows[1].amountMinor).toBe(-170000);
+    expect(chaseParsed.rows[1].rawType).toBe('Transfer');
+
+    // Unknown UK bank PDF (e.g. Starling / Monzo / Lloyds) parsed via universal generic fallback
+    const otherBankPdf = buildSyntheticPdfBuffer([
+      'Starling Bank Limited - Monthly Statement',
+      'Date  Description  Amount  Balance',
+      '01 Nov 2026 Opening balance  £500.00',
+      '03 Nov 2026  Corner Cafe London  -£4.50  £495.50',
+      '05 Nov 2026  Client Invoice Payment  +£250.00  £745.50',
+      '30 Nov 2026 Closing balance  £745.50',
+    ]);
+
+    const otherParsed = await registry.parseStatement({
+      buffer: otherBankPdf,
+      fileName: 'starling-nov-2026.pdf',
+      accountId: 'acc-other-1',
+    });
+    expect(otherParsed.institution).toBe('generic_csv');
+    expect(otherParsed.openingBalanceMinor).toBe(50000);
+    expect(otherParsed.closingBalanceMinor).toBe(74550);
+    expect(otherParsed.reconciledBalanceDiffMinor).toBe(0);
+    expect(otherParsed.rows).toHaveLength(2);
+    expect(otherParsed.rows[0].amountMinor).toBe(-450);
+    expect(otherParsed.rows[1].amountMinor).toBe(25000);
   });
 });

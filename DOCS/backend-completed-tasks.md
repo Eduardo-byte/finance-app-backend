@@ -3891,3 +3891,56 @@ npx tsc --noEmit && npm test && npm run lint
 4. Test negative validation: tap **Save Transaction** with an empty amount (confirm inline red validation banner) and switch to **Transfer** selecting the same account as source and destination (confirm inline red guard).
 5. Create a small temporary test split expense (`£12.00`, `Pending`, `Reimbursable Split`, `50 / 50`), confirm it saves and appears in the ledger immediately, tap it to open **Edit Transaction**, and delete it via the trash icon so no test rows remain.
 6. Toggle **Light ⇄ Dark Mode** from the Dashboard and return to **Transactions** to confirm clean contrast and layout.
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.4: UK Bank Statement Import & Reconciliation Modal Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed all required REST endpoints (`GET /imports`, `POST /imports/parse`, `GET /imports/:id`, `PATCH /imports/:id/rows/:rowId`, `POST /imports/:id/confirm`, `DELETE /imports/:id`), local Node HSBC/Chase/Revolut/Generic CSV & PDF parsers (zero third-party AI upload), opening/closing balance reconciliation, SHA-256 file & row fingerprinting, Partner RLS isolation, and idempotent atomic confirmation were already delivered in Phase 8 (`ImportsModule`). Zero backend source modifications were needed.
+- **Live Contract Re-Verification:** Verified live frontend Android file upload (`POST /imports/parse` → `GET /imports/:id` → `PATCH /imports/:id/rows/:rowId` → `DELETE /imports/:id`) against local NestJS (`PORT=3979`) + Supabase Cloud with zero unexpected `4xx`/`5xx` errors, and re-ran `node DOCS/ED-docs/cadence-prd/tests/phase-8/run-phase-8-live-verification.mjs`: **`13/13` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaStatementImports":0,"leftoverQaAccounts":0,"externalAiCallsMade":0}`.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your local NestJS backend (`PORT=3020`) is running and open Cadence on your phone or Android emulator.
+2. Open **Import Bank Statement** via **Transactions → Import** or **Money Hub → Accounts → Import**.
+3. Pick an account (e.g., `Chase Everyday` or `HSBC Current`), upload a CSV/PDF statement via **Choose CSV or PDF Statement** (or paste CSV rows under **Paste CSV Text**), and tap **Parse Statement**.
+4. Verify the **Reconciliation Banner** shows exact GBP opening/closing balances and parsed row counts, expand a row to edit its Merchant/Type/Category/Transfer Account/Debt (`PATCH /imports/:id/rows/:rowId`), and test tapping **Confirm Import** while a row still requires review to confirm the unresolved-review guard.
+5. Either confirm a real statement cleanly (confirming duplicate rows are blocked and transactions appear immediately) or tap **Discard Draft** (`DELETE /imports/:id`) to leave zero test drafts behind.
+6. Toggle **Light ⇄ Dark Mode** to confirm crisp readability across the modal and entry buttons.
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.4B: Dynamic Universal UK Bank PDF Parser Engine (`dynamic-pdf-table.util.ts`)
+
+### What Was Changed
+
+- **Column-Aware PDF Extraction (`src/utils/statement-parsers/pdf-text-extractor.util.ts`, `statement-parser.types.ts`, `statement-parser.registry.ts`):**
+  - Extended `extractPdfTextLocally()` to return `visualPages: PdfVisualLine[][]` with exact `{ x, right, str }` bounds per visual row alongside plain `text` (`100%` local in Node, zero external AI upload).
+- **Bank-Agnostic Dynamic PDF Table Parser (`src/utils/statement-parsers/dynamic-pdf-table.util.ts`):**
+  - Dynamically detects table column headers (`Paid out / Money out / Debit / Withdrawals`, `Paid in / Money in / Credit / Deposits`, `Amount`, `Balance`) tolerant of broken PDF font kerning (e.g. `£ Paid o ut`, `BALANCE BROUGHT FORW ARD`).
+  - Handles split Paid-Out/Paid-In column tables (HSBC, Lloyds, Halifax, Barclays, NatWest, Santander, Nationwide, First Direct), wrapped multi-line descriptions, international FX text lines inside the description column (e.g. `USD 24.00 @ 1.3157`), trailing `D`/`DR` overdraft balance markers, multi-page carry-forward balances, and footer/legal section skipping.
+  - Handles signed single-amount & vertically stacked 3-line PDF rows (Chase UK, Monzo, Starling, Revolut, Wise) with date-prefixed Opening/Closing balance lines and standalone type subtitles (`Payment`, `Transfer`, `Purchase`, etc.), plus mathematical running-balance delta signing for headerless/unknown bank PDFs.
+- **Adapter Integration & Universal PDF Fallback (`hsbc-uk.parser.ts`, `chase-uk.parser.ts`, `generic-csv.parser.ts`, `index.ts`):**
+  - Delegated HSBC UK and Chase UK PDF parsing onto `parseDynamicBankPdf()` and expanded `GenericCsvStatementParser` (`generic_csv`) to support **`['csv', 'pdf']`** so any other UK bank PDF works automatically out of the box.
+- **Anonymized Unit Tests (`test/unit/statement-parsers.spec.ts`):**
+  - Added synthetic regression tests covering multi-page split-column PDFs with kerning splits, FX description lines, and `D` overdraft balances (`0p` diff), Chase UK stacked 3-line PDFs (`0p` diff), and an unknown UK bank (Starling-style) PDF parsed via the universal fallback (`0p` diff).
+
+### Tests Run & Verification Result
+
+- `npm run lint`: **PASS** (`0` errors, `0` warnings)
+- `npm run build`: **PASS** (`0` errors)
+- `npm test && TZ=Europe/London npm test`: **PASS** (`41/41` suites, `303/303` tests, `0` skipped)
+- `node DOCS/ED-docs/cadence-prd/tests/phase-8/run-phase-8-live-verification.mjs`: **PASS** (`13/13` checks, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaStatementImports":0,"leftoverQaAccounts":0,"externalAiCallsMade":0}`)
+- **Live Real-PDF Simulator Audit (`Pixel_10_Pro` + `PORT=3979`):** Verified real 6-page HSBC UK PDF (`86` rows, `0p` diff) and real 2-page Chase UK PDF (`8` rows, `0p` diff) uploaded natively through Android Files (`expo-document-picker` + SDK 55 `File.base64()`), both reconciling to `£0.00` under both `Auto-Detect` and generic `Other Bank` mode, then discarded both test drafts cleanly (`Remaining unconfirmed drafts: 0`, `0` `adb logcat` errors, zero personal data committed).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Rebuild and restart your local NestJS backend (`cd finance-app-backend && npm run build` then start/restart your backend server).
+2. Open Cadence on your phone or emulator and tap **Transactions → Import** (or **Money Hub → Accounts → Import**).
+3. Choose any target account, leave **Auto-Detect** selected (or tap **Other Bank** for Monzo, Starling, Lloyds, Barclays, NatWest, Santander, etc.), tap **Choose CSV or PDF Statement**, and pick a real bank statement PDF or CSV from your device.
+4. Tap **Parse Statement** and verify the green **`Opening & closing balances match to the penny`** reconciliation banner, accurate GBP totals, and auto-detected Transfers / Debt Payments.
+5. Tap any `Review Required` row to edit its Merchant, Type, or Category/Transfer/Debt link, then tap **Confirm Import** (or **Discard Draft** if you are only testing).

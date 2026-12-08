@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import type { PdfVisualLine } from './pdf-text-extractor.util';
 
 export type StatementInstitution = 'hsbc' | 'chase' | 'revolut' | 'generic_csv';
 export type StatementFileFormat = 'csv' | 'pdf';
@@ -55,6 +56,7 @@ export interface StatementParserContext {
   fileFormat: StatementFileFormat;
   rawText: string;
   csvRows?: string[][];
+  pdfVisualPages?: PdfVisualLine[][];
   fileName?: string | null;
   accountId?: string | null;
 }
