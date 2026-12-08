@@ -1,0 +1,97 @@
+{
+  "phase": "phase-9b",
+  "executedAt": "2026-12-08T15:28:00.896Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 9,
+  "passed": 9,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaAccounts": 0,
+    "externalLlmCallsMade": 0,
+    "profileRestored": true
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "9B.1 Security",
+      "name": "Unauthenticated GET /ai/models",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "9B.1 Security",
+      "name": "Unauthenticated POST /ai/confirm-action",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "9B.1 Security",
+      "name": "Unauthenticated POST /ai/chat",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "9B.1 Model Matrix",
+      "name": "GET /ai/models returns active GA catalog, provider presets & ZERO deprecated models",
+      "expected": "200 + retiredFound=0 + defaultOrder=[openai,gemini,ollama]",
+      "actual": "HTTP 200 (total=15, retired=0, defaultOrder=[\"openai\",\"gemini\",\"ollama\"])",
+      "passed": true,
+      "detail": "ollamaReachable=true"
+    },
+    {
+      "index": 5,
+      "category": "9B.4 Cloud Prefs",
+      "name": "PUT /user/profile persists ai_provider_order in Supabase public.profiles + clean restore",
+      "expected": "200/200/200 + persisted [ollama,openai,gemini]",
+      "actual": "HTTP 200/200/200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "9B.3 Negative",
+      "name": "POST /ai/confirm-action rejects unsupported actionType cleanly",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "9B.3 Service Parity",
+      "name": "POST /ai/confirm-action (create_account) executes through real AccountsService",
+      "expected": "201 + created account record with UUID",
+      "actual": "HTTP 201 (id=7e5ce415-ff4d-4888-9766-d8db1e831a25)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "9B.5 Duplicate Guard",
+      "name": "POST /ai/confirm-action (duplicate create_budget) returns friendly 409 Conflict",
+      "expected": "409 Conflict",
+      "actual": "HTTP 409",
+      "passed": true,
+      "detail": "You already have a budget for this category in that month. Edit the existing budget instead."
+    },
+    {
+      "index": 9,
+      "category": "9B.3 Destructive Confirm",
+      "name": "POST /ai/confirm-action (delete_account) cleans up QA account via AccountsService",
+      "expected": "200/201 OK",
+      "actual": "HTTP 201",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

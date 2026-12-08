@@ -1,0 +1,131 @@
+{
+  "phase": "phase-6",
+  "executedAt": "2026-12-08T15:29:34.739Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 13,
+  "passed": 13,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaDebts": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "6.x Security",
+      "name": "Unauthenticated GET /debts",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "6.x Security",
+      "name": "Unauthenticated GET /debts/summary",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "6.1 DB RLS Anon",
+      "name": "anon SELECT public.debts",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "6.1 DB RLS Anon",
+      "name": "anon SELECT public.debt_payments",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "6.2 Debt Summary",
+      "name": "GET /debts/summary?view=personal & household",
+      "expected": "200/200 + outstanding liabilities & promo deadlines",
+      "actual": "HTTP 200/200",
+      "passed": true,
+      "detail": "personalDebt=£3558, householdDebt=£3558, promoDeadlines=0"
+    },
+    {
+      "index": 6,
+      "category": "6.2 Negative",
+      "name": "GET /debts/summary?view=invalid",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "6.2 Negative",
+      "name": "POST /debts invalid debt_type",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "6.2 Debts CRUD",
+      "name": "POST /debts (0% promo credit card with required promo payoff computation)",
+      "expected": "201 Created + promo payoff > min payment",
+      "actual": "HTTP 201",
+      "passed": true,
+      "detail": "id=4cf56171-2860-48eb-b05e-b75ef580b3f7, requiredBeforePromo=£computed"
+    },
+    {
+      "index": 9,
+      "category": "6.1 RLS Anti-BOLA",
+      "name": "Partner cannot view or delete Eduardo personal-scope debt",
+      "expected": "hidden=true, preserved=true (200)",
+      "actual": "hidden=true, preserved=true",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "6.2 Debt Payment",
+      "name": "POST /debts/:id/payments (£200 overpayment reduces £1,000 -> £800)",
+      "expected": "201 + balance=£800.00",
+      "actual": "HTTP 201 + balance=£800.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "6.2 Mark Paid Off",
+      "name": "POST /debts/:id/mark-paid transitions to paid_off with £0 balance & retained history",
+      "expected": "200/201 + status=paid_off, balance=£0",
+      "actual": "HTTP 201 (status=paid_off, balance=£0)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "Cleanup",
+      "name": "DELETE /debts/:id",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 13,
+      "category": "6.3 BT Simulator",
+      "name": "POST /debts/simulate-balance-transfer (£2,000 @ 3% fee -> £60 fee + unconfirmed approval warning)",
+      "expected": "200/201 + fee=6000p + mutatedRealData=false + unconfirmedAssumptions[]",
+      "actual": "HTTP 201 (fee=6000p, mutatedRealData=false, assumptions=4)",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

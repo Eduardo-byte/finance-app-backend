@@ -1,0 +1,159 @@
+{
+  "phase": "phase-4",
+  "executedAt": "2026-12-08T15:30:13.996Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 16,
+  "passed": 16,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaIncomeSources": 0,
+    "leftoverQaTemporaryBudgets": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "4.x Security",
+      "name": "Unauthenticated GET /income-sources",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "4.x Security",
+      "name": "Unauthenticated GET /temporary-budgets",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "4.x Security",
+      "name": "Unauthenticated GET /dashboard/summary",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "4.x DB RLS Anon",
+      "name": "anon SELECT public.income_sources",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "4.x DB RLS Anon",
+      "name": "anon SELECT public.temporary_budget_plans",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "4.x DB RLS Anon",
+      "name": "anon SELECT public.temporary_budget_items",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "4.1 Payday Cycle",
+      "name": "GET /income-sources/cycle?mode=payday returns UTC cycle bounds",
+      "expected": "200 + cycleStartDate & cycleEndDate",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "2026-11-25 -> 2026-12-24"
+    },
+    {
+      "index": 8,
+      "category": "4.1 Negative",
+      "name": "POST /income-sources negative amount",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "4.1 Income CRUD",
+      "name": "POST /income-sources (private personal income source)",
+      "expected": "201 Created",
+      "actual": "HTTP 201",
+      "passed": true,
+      "detail": "id=c0475380-7280-4fd1-a0ee-53fbff808933"
+    },
+    {
+      "index": 10,
+      "category": "4.1 RLS Isolation",
+      "name": "Partner cannot view Eduardo non-household-visible income source",
+      "expected": "hidden=true",
+      "actual": "hidden=true",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "4.1 Income CRUD",
+      "name": "PUT /income-sources updates expected_amount to £500",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "4.1 Income CRUD",
+      "name": "DELETE /income-sources cleanup",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 13,
+      "category": "4.2 Holiday Override",
+      "name": "POST /temporary-budgets (PRD Section 19 exact holiday scenario)",
+      "expected": "201 Created",
+      "actual": "HTTP 201",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 14,
+      "category": "4.2 Section 19 Math",
+      "name": "GET /temporary-budgets/:id/affordability matches exact PRD £1,213.27 & £613.27 + standard budgets untouched",
+      "expected": "availableBeforeSavings=£1213.27, availableHolidayBudget=£613.27, untouched=true",
+      "actual": "beforeSavings=£1213.27, holiday=£613.27, untouched=true",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 15,
+      "category": "4.2 Holiday Override",
+      "name": "DELETE /temporary-budgets cleanup",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 16,
+      "category": "4.3 Safe-to-Spend v2",
+      "name": "Dual cycle (payday vs calendar) & Personal vs Household isolation + zero budgetHealth",
+      "expected": "200/200/200 + distinct personal vs household + breakdown present",
+      "actual": "personal=£3204.27, calendar=£3204.27, household=£4118.27",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

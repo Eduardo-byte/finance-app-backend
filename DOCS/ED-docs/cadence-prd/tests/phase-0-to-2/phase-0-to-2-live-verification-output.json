@@ -1,0 +1,212 @@
+{
+  "phase": "phase-0-to-2",
+  "executedAt": "2026-12-08T15:29:19.226Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 22,
+  "passed": 22,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaTransactions": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "1.2 Health",
+      "name": "GET /health (public liveness + 6h DB heartbeat)",
+      "expected": "200 + status=ok",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "dbStatus=n/a"
+    },
+    {
+      "index": 2,
+      "category": "1.2 Health",
+      "name": "GET /health/db (live Supabase PostgreSQL 17 ping)",
+      "expected": "200 + status=ok",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "latencyMs=n/a"
+    },
+    {
+      "index": 3,
+      "category": "1.1 Security",
+      "name": "Unauthenticated GET /accounts",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "1.1 Security",
+      "name": "Unauthenticated GET /transactions",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "1.1 Security",
+      "name": "Unauthenticated GET /household",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "1.1 Security",
+      "name": "Unauthenticated GET /analytics",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "1.1 Security",
+      "name": "Removed dead GET /all route returns 404",
+      "expected": "404",
+      "actual": "HTTP 404",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "2.1 DB RLS Anon",
+      "name": "anon SELECT public.profiles",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "2.1 DB RLS Anon",
+      "name": "anon SELECT public.households",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "2.1 DB RLS Anon",
+      "name": "anon SELECT public.transactions",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "2.1 DB RLS Anon",
+      "name": "anon SELECT public.transaction_allocations",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "2.2 Household",
+      "name": "Eduardo & Monica share identical canonical household ID",
+      "expected": "200 + matching householdId",
+      "actual": "HTTP 200/200",
+      "passed": true,
+      "detail": "householdId=554fc2dc-3b4f-4a50-abb6-f5b290d83ac8"
+    },
+    {
+      "index": 13,
+      "category": "2.1 Couples RLS",
+      "name": "Strict scope=private invisibility (Eduardo <-> Monica)",
+      "expected": "both see own, neither sees partner private",
+      "actual": "eduOwn=true, monSeesEdu=false, monOwn=true, eduSeesMon=false",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 14,
+      "category": "2.3 Atomic Splits",
+      "name": "POST /transactions £10.01 equal_split -> deterministic 501p / 500p",
+      "expected": "201 + 501p Eduardo / 500p Monica (sum 1001p)",
+      "actual": "HTTP 201 (501p / 500p)",
+      "passed": true,
+      "detail": "txId=34e2c222-281b-4bd2-a6af-4402ae2770bd"
+    },
+    {
+      "index": 15,
+      "category": "2.3 Refund Trigger",
+      "name": "POST /transactions type=refund £10.01 restores exact account balance",
+      "expected": "201 + balance=£3876.20",
+      "actual": "HTTP 201 + balance=£3876.20",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 16,
+      "category": "2.3 Negative",
+      "name": "POST /transactions invalid type",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 17,
+      "category": "0.5 Analytics",
+      "name": "GET /analytics?filter=my_share",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£330.3"
+    },
+    {
+      "index": 18,
+      "category": "0.5 Analytics",
+      "name": "GET /analytics?filter=household",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£493.01"
+    },
+    {
+      "index": 19,
+      "category": "0.5 Analytics",
+      "name": "GET /analytics?filter=combined",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£576.8"
+    },
+    {
+      "index": 20,
+      "category": "Cleanup",
+      "name": "DELETE /transactions?id=34e2c222...",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 21,
+      "category": "Cleanup",
+      "name": "DELETE /transactions?id=00251191...",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 22,
+      "category": "Balance Invariant",
+      "name": "Eduardo personal account balance unchanged after QA cleanup",
+      "expected": "£3876.20",
+      "actual": "£3876.20",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

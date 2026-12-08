@@ -3755,3 +3755,44 @@ npx tsc --noEmit && npm test && npm run lint
 2. Open **Money Hub → Savings** as **Eduardo** (`primary.member@example.com`):
    - Verify **Emergency Fund Coverage (`6.0 mo` Personal / `9.4 mo` Household)**, **Protected / Allocated / Unallocated** totals, and **Month Net (`+£150.00`)**.
    - Test **Contribute** and **Withdraw** modals (including Withdrawal Reason selector & optional account transfer), expand **Recent Transfers** via the History icon, and edit any goal's type, priority, or monthly target.
+
+
+---
+
+## 2026-12-08 — Mandatory Verification & Proof-of-Work Evidence Protocol + Full PRD Phases 0–10 Live Evidence Suite
+
+### What Was Changed
+
+- **Protocol & Guardrails Adopted (`AGENTS.md` + `docs/verification-protocol.md`):**
+  - Created [`AGENTS.md`](../AGENTS.md) and [`docs/verification-protocol.md`](./verification-protocol.md) codifying the mandatory 4-phase Verification & Proof-of-Work Evidence Protocol (Phase 1 automated static checks + UTC/UK Jest, Phase 2 live HTTP + Supabase Cloud RLS matrix + side-effect isolation + `0 leftover` teardown proof, Phase 3 self-correction loop, and Phase 4 committed `docs/ED-docs/cadence-prd/tests/<milestone>/` artifacts).
+- **Full PRD Proof-of-Work Evidence Suite (`docs/ED-docs/cadence-prd/tests/` — All 42/42 Completed Milestones):**
+  - Created master index [`docs/ED-docs/cadence-prd/tests/README.md`](./ED-docs/cadence-prd/tests/README.md) and shared live harness [`_lib/live-harness.mjs`](./ED-docs/cadence-prd/tests/_lib/live-harness.mjs).
+  - Created and executed **10 self-contained live verification suites** against compiled local NestJS (`node dist/main.js`, isolated port `3979`) + live Supabase Cloud (`your-supabase-project-ref`) covering **Eduardo**, **Monica**, and an untouched `pureAnon` client — each shipping `run-<phase>-live-verification.mjs`, `curl-commands.md`, raw JSON capture, and `<phase>-evidence.md`:
+    - `phase-0-to-2` (Part A, Milestones `0.1–2.3`): **`22/22` PASS**, `0` leftover QA rows
+    - `phase-3` (Transfers, Settlements, Responsibility & Account Purposes, `3.1–3.3`): **`9/9` PASS**, `0` leftover QA rows
+    - `phase-4` (Payday Cycle, Income Sources, Safe-to-Spend v2 & Holiday Override `£1,213.27`/`£613.27`, `4.1–4.3`): **`16/16` PASS**, `0` leftover QA rows
+    - `phase-5` (Financial Calendar, Planned Events, 1-to-1 Reconcile & 31-Day Projection, `5.1–5.3`): **`13/13` PASS**, `0` leftover QA rows
+    - `phase-6` (Debts, Payments, Mark Paid Off & 0% Balance Transfer Simulator `£60` fee + 4 unconfirmed assumptions, `6.1–6.3`): **`13/13` PASS**, `0` leftover QA rows
+    - `phase-7` (Savings Resilience `6.01 mo`/`9.44 mo`, 24-Month Forecast `optimistic £56,515.36 >= expected £54,248.36 >= conservative £50,847.86`, Isolated What-If Simulator, `7.1–7.3`): **`14/14` PASS**, `0` leftover QA rows
+    - `phase-8` (UK Bank Statement Imports — HSBC, Chase & Revolut local-only CSV parsing, `0p` reconciliation, idempotency, partner `404` RLS, `8.1–8.3`): **`13/13` PASS**, `0` leftover QA rows, `0` external AI calls
+    - `phase-9` (Analytics v2 across `my_share`/`household`/`combined`, zero `budgetHealth`, Calm Alerts & Preferences round-trip, `9.1–9.2`): **`13/13` PASS**, `0` leftover QA rows
+    - `phase-9b` (Service-Backed AI Copilot `GET /ai/models` 15 active models / `0` retired, `public.profiles` AI priority round-trip, `POST /ai/confirm-action` `create_account`/`delete_account`/`409` duplicate budget guard with `0` cloud LLM spend, `9B.1–9B.5`): **`9/9` PASS**, `0` leftover QA rows
+    - `phase-10` (Dashboard Cockpit v2, Settings, Accounts/Categories, Budgets/Holiday, Savings Resilience & Privacy Shield, `10.1–10.5`): **`38/38` PASS**, `0` leftover QA rows
+- **Automated & Live Verification Totals:**
+  - `npm run lint`: **`0` errors, `0` warnings**
+  - `npm run build`: **`0` errors**
+  - `npm test && TZ=Europe/London npm test`: **`41/41` suites, `295/295` tests passing (`0` failed, `0` skipped)**
+  - Live HTTP + Supabase Cloud RLS verification across all 10 phases: **`160/160` checks PASSED (`0` failed, `0` leftover QA records)**
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. **Review the Proof-of-Work Evidence Folders:**
+   - Open `finance-app-backend/docs/ED-docs/cadence-prd/tests/README.md` to browse all 10 backend phase reports, copy-pasteable `curl-commands.md` files, and raw live JSON captures.
+   - To re-run any backend phase live yourself against Supabase Cloud without leaving any test data behind, run `npm run build` then e.g. `node docs/ED-docs/cadence-prd/tests/phase-10/run-phase-10-live-verification.mjs` and confirm `Failed: 0` and `"status":"CLEANED"`.
+2. **Walk Through the Live App on Your Phone or Android Emulator (`Pixel_10_Pro`):**
+   - Start the local backend (`npm run start:dev`) and Expo (`npx expo start`), open **Cadence** as **Eduardo** (`primary.member@example.com`), and walk through all 5 bottom tabs:
+     - **Dashboard:** Check Personal (`£3,204.27`) vs Household (`£4,118.27`) Safe to Spend, tap **How this is calculated** to inspect every penny line, check **Calm Notices (8 active)**, **Couple Ledger (`Monica owes you £50.00`)**, **Joint Account Top-Up (`Covered — £1,345.00`)**, and toggle the header Moon icon to verify **Dark Mode** and **Light Mode**.
+     - **Settings (top-right gear):** Confirm **AI Provider Priority** (`OpenAI Cloud`, `Google Gemini`, `Local Ollama`), **Payday (`25`, buffer `£250`, `Payday to Payday`, `Previous working day`)**, **Calm Alert Preferences (`90/60/30/7` days)**, and **Linked Partner Account (`Monica`)** load directly from Supabase Cloud.
+     - **AI Assistant & Dashboard Sparkles Modal:** Confirm `Auto (My Order)` and active GA model buttons (`GPT-5.4 Nano`, `GPT-5.4 Mini`, etc.) match in both places with GBP calm copy and zero retired models.
+     - **Money Hub:** Open **Accounts** (`Liquid Spendable £5,233.20` vs `Net Worth £9,618.20`), **Budgets** (`December 2026`, `Unified Allocation £609.30 of £1,270.00`), **Holiday Plans (1)** (`December Festive & Family Break`, `Safe Holiday Budget £1,628.00`), **Savings** (`6.0 mo` Emergency Fund Coverage, `Protected £4,200.00` / `Allocated £1,630.00`), **Bills**, and **Categories**.
+     - **Transactions & Analytics:** Confirm `Secret Anniversary Gift` displays as `Private`, and switch **Analytics** between `My Share` (`-£335.30`) and `Household` (`-£483.00`).

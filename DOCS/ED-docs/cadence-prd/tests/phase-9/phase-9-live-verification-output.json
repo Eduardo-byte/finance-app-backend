@@ -1,0 +1,132 @@
+{
+  "phase": "phase-9",
+  "executedAt": "2026-12-08T15:29:42.913Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 13,
+  "passed": 13,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "preferencesRestored": true,
+    "leftoverQaAlerts": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "9.x Security",
+      "name": "Unauthenticated GET /analytics",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "9.x Security",
+      "name": "Unauthenticated GET /alerts",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "9.x Security",
+      "name": "Unauthenticated GET /alerts/preferences",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "9.2 DB RLS Anon",
+      "name": "anon SELECT public.financial_alerts",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "9.2 DB RLS Anon",
+      "name": "anon SELECT public.alert_preferences",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "9.1 Analytics v2",
+      "name": "GET /analytics?filter=my_share (Fixed/Var, Essential/Disc, Merchants, Factual Insights, no health score)",
+      "expected": "200 + v2 breakdown & zero budgetHealth",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£335.3, merchants=7, insights=2"
+    },
+    {
+      "index": 7,
+      "category": "9.1 Analytics v2",
+      "name": "GET /analytics?filter=household (Fixed/Var, Essential/Disc, Merchants, Factual Insights, no health score)",
+      "expected": "200 + v2 breakdown & zero budgetHealth",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£483, merchants=4, insights=2"
+    },
+    {
+      "index": 8,
+      "category": "9.1 Analytics v2",
+      "name": "GET /analytics?filter=combined (Fixed/Var, Essential/Disc, Merchants, Factual Insights, no health score)",
+      "expected": "200 + v2 breakdown & zero budgetHealth",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": "totalExpense=£576.8, merchants=7, insights=2"
+    },
+    {
+      "index": 9,
+      "category": "9.1 Payday Cycle",
+      "name": "GET /analytics?cycle_mode=payday",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "9.1 Negative",
+      "name": "GET /analytics?filter=invalid_scope",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "9.2 Calm Alerts",
+      "name": "GET /alerts (Eduardo personal & household + Monica personal)",
+      "expected": "200 / 200 / 200 + deduped active alerts",
+      "actual": "HTTP 200/200/200",
+      "passed": true,
+      "detail": "eduPersonal=8, eduHousehold=8, monPersonal=2"
+    },
+    {
+      "index": 12,
+      "category": "9.2 Alert Prefs",
+      "name": "PUT /alerts/preferences update ([90,60,30,14,7]) & exact restore",
+      "expected": "200 / 200 + restored original values",
+      "actual": "HTTP 200 / 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 13,
+      "category": "9.2 Negative",
+      "name": "PUT /alerts/preferences empty promo_expiry_notice_days",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

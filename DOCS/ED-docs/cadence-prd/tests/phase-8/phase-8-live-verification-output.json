@@ -1,0 +1,133 @@
+{
+  "phase": "phase-8",
+  "executedAt": "2026-12-08T15:27:56.090Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 13,
+  "passed": 13,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaStatementImports": 0,
+    "leftoverQaAccounts": 0,
+    "externalAiCallsMade": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "8.x Security",
+      "name": "Unauthenticated GET /imports",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "8.1 DB RLS Anon",
+      "name": "anon SELECT public.statement_imports",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "8.1 DB RLS Anon",
+      "name": "anon SELECT public.statement_import_rows",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "8.1 Negative",
+      "name": "POST /imports/parse invalid institution",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "8.1 HSBC UK CSV",
+      "name": "POST /imports/parse (HSBC headerless CSV + same-day coffee fingerprints + salary)",
+      "expected": "201 + 3 rows with unique fingerprints",
+      "actual": "HTTP 201 (rows=3)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "8.1 Idempotency",
+      "name": "Re-uploading identical HSBC file_hash enforces idempotency (409 or idempotent reuse)",
+      "expected": "409 or idempotent reuse of existing import",
+      "actual": "HTTP 201",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "8.1 Chase UK CSV",
+      "name": "POST /imports/parse (Chase UK skips Declined row & reconciles balance diff = 0p)",
+      "expected": "201 + 3 rows + reconciled_balance_diff_minor=0",
+      "actual": "HTTP 201 (rows=3, diff=0p)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "8.1 Revolut UK CSV",
+      "name": "POST /imports/parse (Revolut UK accounts for FX fee, skips REVERTED, diff = 0p)",
+      "expected": "201 + 3 rows + reconciled_balance_diff_minor=0",
+      "actual": "HTTP 201 (rows=3, diff=0p)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "8.3 Review & RLS",
+      "name": "PATCH /imports/:id/rows/:rowId updates merchant + Partner blocked from private account import",
+      "expected": "200 / 200 / 404 (partner blocked)",
+      "actual": "HTTP 200 / 200 / 404",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "Cleanup",
+      "name": "DELETE /imports/2a83eac8...",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "Cleanup",
+      "name": "DELETE /imports/efdcf6d2...",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "Cleanup",
+      "name": "DELETE /imports/f9b4095c...",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 13,
+      "category": "Cleanup",
+      "name": "DELETE QA import sandbox account",
+      "expected": "200 OK",
+      "actual": "HTTP 200",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "phase": "phase-3",
+  "executedAt": "2026-12-08T15:29:27.106Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 9,
+  "passed": 9,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaAccounts": 0,
+    "leftoverQaTransactions": 0,
+    "leftoverQaSettlements": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "3.2 Security",
+      "name": "Unauthenticated GET /settlements",
+      "expected": "401",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "3.2 DB RLS Anon",
+      "name": "anon SELECT public.settlements",
+      "expected": "0 rows",
+      "actual": "0 rows",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "3.1 Account Purposes",
+      "name": "Create spending (overdraft £500) + emergency_fund ring-fenced accounts",
+      "expected": "201 / 201",
+      "actual": "HTTP 201 / 201",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "3.1 & 3.3 Transfer",
+      "name": "POST /transactions type=transfer (£40 A->B) shifts balances with £0 analytics spend delta",
+      "expected": "201 + A=£160, B=£140, analyticsSpentDelta=£0",
+      "actual": "HTTP 201 (A=£160, B=£140, delta=£0.00)",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "3.1 Negative",
+      "name": "POST /transactions self-transfer rejected",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "3.2 Rule F3 Guard",
+      "name": "agreed_responsibility £100 equal_split adds £0.00 to Couple Ledger debt",
+      "expected": "netOwedToMe unchanged (£50.00)",
+      "actual": "£50.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "3.2 Reimbursable",
+      "name": "reimbursable_split £20 equal_split increases netOwedToMe by +£10.00",
+      "expected": "+£10.00",
+      "actual": "+£10.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "3.2 Settlements",
+      "name": "POST /settlements (£10 Monica->Eduardo) zeroes the +£10 debt back to baseline",
+      "expected": "201 + netOwedToMe=£50.00",
+      "actual": "HTTP 201 + £50.00",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "3.3 Joint Top-Up",
+      "name": "GET /household/joint-topup returns live joint accounts & contributions",
+      "expected": "200 + jointAccounts>=1",
+      "actual": "HTTP 200 (1 accounts)",
+      "passed": true,
+      "detail": "totalJointBalance=£1345"
+    }
+  ]
+}
