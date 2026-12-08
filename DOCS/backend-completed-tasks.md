@@ -3944,3 +3944,22 @@ npx tsc --noEmit && npm test && npm run lint
 3. Choose any target account, leave **Auto-Detect** selected (or tap **Other Bank** for Monzo, Starling, Lloyds, Barclays, NatWest, Santander, etc.), tap **Choose CSV or PDF Statement**, and pick a real bank statement PDF or CSV from your device.
 4. Tap **Parse Statement** and verify the green **`Opening & closing balances match to the penny`** reconciliation banner, accurate GBP totals, and auto-detected Transfers / Debt Payments.
 5. Tap any `Review Required` row to edit its Merchant, Type, or Category/Transfer/Debt link, then tap **Confirm Import** (or **Discard Draft** if you are only testing).
+
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.5: Analytics Spending & Factual Insights Frontend Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed all required Analytics v2 REST endpoints, DTO validations (`AnalyticsQueryDto` accepting `month`, `year`, `filter: my_share | household | combined`, `cycle_mode: calendar | payday`), integer-pence aggregations, Payday vs Calendar UK cycle calculation (`calculateFinancialCycleWindow`), Fixed vs Variable & Essential vs Discretionary splits, Top Merchants normalization, Monthly Debt Repayments, Actual Net Savings vs Planned Target, Cash Flow & Recurring Trends, Net Financial Position, and the 7 factual zero-health-score insight detectors (`Rule F13`) were already delivered in Phase 9, Milestone 9.1 (`AnalyticsModule`). Zero backend source modifications were needed.
+- **Live Contract Re-Verification:** Re-ran `VERIFY_BASE_URL=http://127.0.0.1:3979 node DOCS/ED-docs/cadence-prd/tests/phase-9/run-phase-9-live-verification.mjs` against live Supabase Cloud (`your-supabase-project-ref`) alongside the refactored Milestone 11.5 frontend on `Pixel_10_Pro`: **`13/13` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","preferencesRestored":true,"leftoverQaAlerts":0}`, and `0` unexpected `4xx`/`5xx` server errors across live Payday/Calendar, Combined/My Share/Household, and empty-month UI walkthroughs.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your local NestJS backend is running and open Cadence on your phone or Android emulator.
+2. Tap the **Analytics** tab and confirm live data loads cleanly under the **3-mode top switcher** (**Spending & Cash Flow | 24-Month Forecast | What-If Simulator**).
+3. Switch between **Payday Cycle** (anchored to your Settings payday) and **Calendar Month**, and toggle **Combined**, **My Share**, and **Household** to confirm live recalculation of Income, Spending, Net Cash Flow, Monthly Debt Repayments, Actual Net Savings, Cash Flow & Recurring trends, Net Financial Position, Fixed vs Variable, Essential vs Discretionary, Top Merchants, and Factual Insights (`"Why you are seeing this"`).
+4. Step forward into an empty future month in **Calendar Month** mode (confirming smooth month stepping across February and calm empty states) and tap **This month** to return.
+5. Tap **24-Month Forecast** and **What-If Simulator** to verify the top switcher, and toggle **Light ⇄ Dark Mode** from the Dashboard to confirm readable Dark Mode contrast.
