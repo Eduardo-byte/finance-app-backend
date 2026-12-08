@@ -3630,3 +3630,36 @@ npx tsc --noEmit && npm test && npm run lint
 2. In **Money Hub → Categories**, switch to **Natures** and **Account Types**: create a test item, edit its name, and delete it — confirm all actions succeed with zero `404` errors.
 3. In **Money Hub → Budgets**, try adding a duplicate budget for an existing category in the current month (e.g., Dining Out in Dec 2026) — confirm you see the clear message telling you to edit the existing budget instead of `"Bad Request"` or a crash.
 4. In **AI Assistant**, draft a coffee expense, tap **Edit**, change the **Account**, **Category**, or **50/50 Split**, tap **Confirm**, and verify your exact edited values appear on the saved transaction (and normal personal expenses show paid by you, not Joint Pool).
+
+
+---
+
+## 2026-12-08 — Full UK Couples Demo Data Seed (Eduardo & Monica) + `class-transformer` DTO Bug Fix
+
+### What Was Changed
+
+- **Fixed Real Runtime Bug Caught During Live HTTP Seeding (`TransactionsService` & `IncomeSourcesService`):**
+  - Replaced `'paid_by_id' in body`, `'transfer_to_account_id' in body`, and `'account_id' in body` checks in `src/services/transactions/transactions.service.ts` and `src/services/income-sources/income-sources.service.ts` with strict `!== undefined` checks (because `class-transformer` initializes omitted optional DTO properties as `undefined`, making `'paid_by_id' in body` evaluate to `true` and throwing `400` on valid `POST /transactions` requests).
+  - Added regression unit test in `test/unit/transactions-splits.spec.ts`.
+- **Reusable Authenticated Couples Demo Seeder (`test/scripts/seed-couples-demo.mjs`):**
+  - Safely cleared old financial test rows in live Supabase Cloud (`your-supabase-project-ref`) while preserving Eduardo & Monica's auth accounts, profiles, linked household, `account_types`, and `expense_natures`.
+  - Populated complete, realistic UK Couples (`£` GBP) data via authenticated HTTP calls to our live NestJS server as **both Eduardo (`primary.member@example.com`) and Monica (`partner.member@example.com`)**: 7 UK accounts (HSBC, Chase, Marcus Emergency Fund, Barclaycard 0%, Lloyds Joint 50/50, Monzo Personal & ISA), 12 categories, 3 income sources, 14 Nov & Dec budgets (personal + shared), 1 active December holiday override plan, 5 recurring bills, 22 transactions (including agreed bills with `£0` debt, 50/50 reimbursable splits + £40 partial settlement leaving `£50.00` net, an internal transfer, a refund, and 2 private surprise gifts verifying the RLS shield), 3 debts (Barclaycard 0% promo expiring Feb 2027, Monzo Personal Loan finishing Jul 2027, Monica Virgin Money 0% card), 6 upcoming calendar planned events, 4 savings goals + contributions, 2 saved What-If scenarios, and live calm alert evaluations.
+
+### Verification Result
+
+- Backend Jest: **41/41 suites passed (295/295 tests)**; ESLint **0 errors / 0 warnings**; `nest build` clean.
+- **Live Cloud End-to-End Verification (Eduardo & Monica):**
+  - **RLS Privacy Shield:** PASS — neither partner can see the other's `scope = 'private'` surprise gift transaction.
+  - **Eduardo Personal:** Safe to Spend **£3,204.27**, Available Cash **£4,560.70**, Committed **£1,106.43**, Excluded Protected **£4,385.00**, Couple Ledger **+£50.00 (Monica owes you)**, **8 active calm alerts** (incl. Barclaycard 0% promo ending in 69 days), **2 active debts (£3,558)**, **6.01 months** emergency fund cover, **24-month** forecast ready.
+  - **Eduardo Household:** Safe to Spend **£4,118.27**, Available Cash **£5,233.20**.
+  - **Monica Personal:** Safe to Spend **£1,205.50**, Available Cash **£1,614.50**, Couple Ledger **-£50.00 (you owe Eduardo)**, **2 active calm alerts**.
+
+### How to Test This in the Frontend
+
+1. Restart/run your NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. **As Eduardo (`primary.member@example.com`):**
+   - Check **Dashboard**: see Safe to Spend (`£3,204.27`), Couple Ledger (`Monica owes you £50.00`), Payday countdown (`16 days`), and Recent Transactions.
+   - Open **AI Assistant** and test rich live queries across every domain: `"What is my Safe to Spend today vs Household?"`, `"Show my active alerts"`, `"How much debt do I have and when does my 0% promo expire?"`, `"How many months does my emergency fund cover?"`, `"Show my December holiday budget affordability"`, and `"Run a 24-month forecast and tell me what happens in August 2027"`.
+   - Open **Transactions** & **Money Hub**: inspect your HSBC/Chase/Marcus/Lloyds Joint accounts, budgets, bills, savings goals, and verify you see `"Secret Anniversary Gift for Monica"` (`Private`) and do **not** see Monica's `"Secret Birthday Surprise for Eduardo"`.
+3. **As Monica (`partner.member@example.com`):**
+   - Sign in on a second device/session and verify her Personal Safe to Spend (`£1,205.50`), symmetrical Couple Ledger (`You owe Eduardo £50.00`), her Monzo Personal & ISA accounts + shared Lloyds Joint, and that she sees her `"Secret Birthday Surprise for Eduardo"` while Eduardo's private gift is completely hidden by RLS.

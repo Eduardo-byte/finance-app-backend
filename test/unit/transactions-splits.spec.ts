@@ -336,6 +336,44 @@ describe('Transactions Splits, Payer Defaults & Refund Netting (Milestone 2.3)',
       expect(res.allocations).toHaveLength(2);
     });
 
+    it('defaults personal account paid_by_id to owner even when class-transformer sets paid_by_id: undefined on DTO', async () => {
+      mockTxRepo.findAccountSummaryById.mockResolvedValue({
+        id: PERSONAL_ACC_ID,
+        user_id: EDUARDO_ID,
+        is_joint: false,
+      });
+      mockTxRepo.create.mockResolvedValue({
+        id: 'tx-dto-1',
+        account_id: PERSONAL_ACC_ID,
+        amount: 15,
+        type: 'expense',
+        paid_by_id: EDUARDO_ID,
+        created_by_id: EDUARDO_ID,
+      });
+      mockTxRepo.replaceTransactionAllocations.mockResolvedValue(undefined);
+
+      await service.create(
+        {
+          account_id: PERSONAL_ACC_ID,
+          amount: 15,
+          type: 'expense',
+          date: '2026-12-08',
+          note: 'Coffee',
+          paid_by_id: undefined,
+          transfer_to_account_id: undefined,
+        },
+        EDUARDO_ID,
+      );
+
+      expect(mockTxRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          account_id: PERSONAL_ACC_ID,
+          paid_by_id: EDUARDO_ID,
+        }),
+        EDUARDO_ID,
+      );
+    });
+
     it('rolls back inserted transaction if atomic allocation RPC fails', async () => {
       mockTxRepo.findAccountSummaryById.mockResolvedValue({
         id: PERSONAL_ACC_ID,

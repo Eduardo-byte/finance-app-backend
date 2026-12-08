@@ -188,7 +188,7 @@ export class TransactionsService {
         ? body.type.trim()
         : 'expense';
 
-    const hasExplicitTransferDest = 'transfer_to_account_id' in body;
+    const hasExplicitTransferDest = body.transfer_to_account_id !== undefined;
     const normalizedTransferToId = this.normalizeOptionalAccountId(
       body.transfer_to_account_id,
     );
@@ -204,7 +204,7 @@ export class TransactionsService {
     const partnerId = await this.resolvePartnerId(userId);
 
     const paidById = resolvePaidById({
-      hasExplicitPaidById: 'paid_by_id' in body,
+      hasExplicitPaidById: body.paid_by_id !== undefined,
       explicitPaidById: body.paid_by_id as string | null | undefined,
       accountIsJoint: account.is_joint === true,
       accountOwnerId: account.user_id,
@@ -300,8 +300,8 @@ export class TransactionsService {
       body.account_id !== undefined && body.account_id !== existing.account_id;
     const hasScopeChange =
       body.scope !== undefined || body.is_hidden !== undefined;
-    const hasExplicitPaidById = 'paid_by_id' in body;
-    const hasTransferDestChange = 'transfer_to_account_id' in body;
+    const hasExplicitPaidById = body.paid_by_id !== undefined;
+    const hasTransferDestChange = body.transfer_to_account_id !== undefined;
 
     const dbUpdatePayload = this.stripNonColumnFields(body, true);
 
@@ -681,7 +681,7 @@ export class TransactionsService {
     if (body.allocations !== undefined) {
       txPayload.allocations = body.allocations;
     }
-    if ('paid_by_id' in body) {
+    if (body.paid_by_id !== undefined) {
       txPayload.paid_by_id = body.paid_by_id;
     }
 

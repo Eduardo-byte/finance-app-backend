@@ -355,7 +355,7 @@ export class IncomeSourcesService {
       );
     }
 
-    if ('account_id' in body) {
+    if (body.account_id !== undefined) {
       const accountId = this.parseOptionalAccountId(body.account_id);
       if (accountId) {
         const acc =
