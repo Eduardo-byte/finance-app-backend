@@ -1,3 +1,4 @@
+import { parseDynamicBankPdf } from './dynamic-pdf-table.util';
 import {
   ParsedStatementRowDraft,
   parseCsvRows,
@@ -8,12 +9,8 @@ import {
   StatementParserContext,
 } from './statement-parser.types';
 
-const HSBC_PDF_DATE_PREFIX =
-  /^(\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4})\s+(.*)$/;
 const HSBC_TYPE_PREFIX =
   /^(VIS|\)\)\)|DD|SO|BP|CR|TFR|ATM|CHQ|DR|OBP|PAY)\s+(.*)$/i;
-const MONEY_TOKEN_REGEX =
-  /[+-]?£?\d{1,3}(?:,\d{3})*\.\d{2}(?:\s?(?:DR|CR|D))?/gi;
 
 const HSBC_INFLOW_CODES = new Set(['CR']);
 const HSBC_OUTFLOW_CODES = new Set([
@@ -179,168 +176,6 @@ function parseHsbcCsv(
   };
 }
 
-function parseHsbcPdf(rawText: string): StatementParserAdapterOutput {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  const warnings: string[] = [];
-  const rows: ParsedStatementRowDraft[] = [];
-
-  let openingBalanceMinor: number | null = null;
-  let closingBalanceMinor: number | null = null;
-  let runningBalanceMinor: number | null = null;
-  let currentDate: string | null = null;
-
-  for (const line of lines) {
-    // Opening balance line
-    if (/balance\s+brought\s+forward/i.test(line)) {
-      const dateMatch = HSBC_PDF_DATE_PREFIX.exec(line);
-      if (dateMatch) {
-        currentDate = parseUkDateToIso(dateMatch[1]) ?? currentDate;
-      }
-      const monies = line.match(MONEY_TOKEN_REGEX);
-      if (monies && monies.length > 0) {
-        const parsed = parseUkMoneyToMinor(monies[monies.length - 1]);
-        if (parsed !== null) {
-          openingBalanceMinor = parsed;
-          runningBalanceMinor = parsed;
-        }
-      }
-      continue;
-    }
-
-    // Closing balance line
-    if (/balance\s+carried\s+forward/i.test(line)) {
-      const monies = line.match(MONEY_TOKEN_REGEX);
-      if (monies && monies.length > 0) {
-        const parsed = parseUkMoneyToMinor(monies[monies.length - 1]);
-        if (parsed !== null) {
-          closingBalanceMinor = parsed;
-        }
-      }
-      continue;
-    }
-
-    // Skip standard header / footer noise
-    if (
-      /^(date\s+payment\s+type|your\s+statement|sort\s+code|account\s+number|page\s+\d+|iban|bic|hsbc\s+uk\s+bank)/i.test(
-        line,
-      )
-    ) {
-      continue;
-    }
-
-    let body = line;
-    const datePrefix = HSBC_PDF_DATE_PREFIX.exec(line);
-    if (datePrefix) {
-      const parsedDate = parseUkDateToIso(datePrefix[1]);
-      if (parsedDate) {
-        currentDate = parsedDate;
-        body = datePrefix[2].trim();
-      }
-    }
-
-    if (!currentDate) continue;
-
-    const moneyMatches = [...body.matchAll(MONEY_TOKEN_REGEX)];
-    if (moneyMatches.length === 0) continue;
-
-    const firstMoneyIdx = moneyMatches[0].index ?? body.length;
-    const rawDesc = body.slice(0, firstMoneyIdx).trim();
-    if (
-      !rawDesc ||
-      /^(total|subtotal|summary|opening|closing)/i.test(rawDesc)
-    ) {
-      continue;
-    }
-
-    const typeMatch = HSBC_TYPE_PREFIX.exec(rawDesc);
-    const rawType = typeMatch ? typeMatch[1].toUpperCase() : null;
-
-    let amountMinor: number | null = null;
-    let balanceAfterMinor: number | null = null;
-
-    if (moneyMatches.length >= 2) {
-      // [amount, runningBalance]
-      const rawAmt = moneyMatches[moneyMatches.length - 2][0];
-      const rawBal = moneyMatches[moneyMatches.length - 1][0];
-      const parsedAmt = parseUkMoneyToMinor(rawAmt);
-      const parsedBal = parseUkMoneyToMinor(rawBal);
-      if (parsedAmt === null || parsedBal === null) continue;
-
-      balanceAfterMinor = parsedBal;
-      if (runningBalanceMinor !== null) {
-        const expectedDelta = parsedBal - runningBalanceMinor;
-        if (Math.abs(expectedDelta) === Math.abs(parsedAmt)) {
-          amountMinor = expectedDelta;
-        }
-      }
-
-      if (amountMinor === null) {
-        if (rawAmt.trim().startsWith('-')) {
-          amountMinor = -Math.abs(parsedAmt);
-        } else if (rawAmt.trim().startsWith('+')) {
-          amountMinor = Math.abs(parsedAmt);
-        } else if (rawType && HSBC_INFLOW_CODES.has(rawType)) {
-          amountMinor = Math.abs(parsedAmt);
-        } else if (rawType && HSBC_OUTFLOW_CODES.has(rawType)) {
-          amountMinor = -Math.abs(parsedAmt);
-        } else if (/salary|credit|refund|interest|deposit/i.test(rawDesc)) {
-          amountMinor = Math.abs(parsedAmt);
-        } else {
-          amountMinor = -Math.abs(parsedAmt);
-        }
-      }
-
-      runningBalanceMinor = parsedBal;
-    } else {
-      // Single trailing money token (HSBC omits running balance on intermediate same-day rows)
-      const rawAmt = moneyMatches[0][0];
-      const parsedAmt = parseUkMoneyToMinor(rawAmt);
-      if (parsedAmt === null || parsedAmt === 0) continue;
-
-      if (rawAmt.trim().startsWith('-')) {
-        amountMinor = -Math.abs(parsedAmt);
-      } else if (rawAmt.trim().startsWith('+')) {
-        amountMinor = Math.abs(parsedAmt);
-      } else if (rawType && HSBC_INFLOW_CODES.has(rawType)) {
-        amountMinor = Math.abs(parsedAmt);
-      } else if (rawType && HSBC_OUTFLOW_CODES.has(rawType)) {
-        amountMinor = -Math.abs(parsedAmt);
-      } else if (/salary|credit|refund|interest|deposit/i.test(rawDesc)) {
-        amountMinor = Math.abs(parsedAmt);
-      } else {
-        amountMinor = -Math.abs(parsedAmt);
-      }
-
-      if (runningBalanceMinor !== null) {
-        runningBalanceMinor += amountMinor;
-      }
-    }
-
-    if (amountMinor === null || amountMinor === 0) continue;
-
-    rows.push({
-      txDate: currentDate,
-      rawDescription: rawDesc,
-      amountMinor,
-      balanceAfterMinor,
-      rawType,
-      currency: 'GBP',
-    });
-  }
-
-  return {
-    openingBalanceMinor,
-    closingBalanceMinor,
-    currency: 'GBP',
-    rows,
-    warnings,
-  };
-}
-
 export class HsbcUkStatementParser implements StatementParserAdapter {
   readonly institution = 'hsbc' as const;
   readonly supportedFormats = ['csv', 'pdf'] as const;
@@ -389,7 +224,12 @@ export class HsbcUkStatementParser implements StatementParserAdapter {
 
   parse(ctx: StatementParserContext): StatementParserAdapterOutput {
     if (ctx.fileFormat === 'pdf') {
-      return parseHsbcPdf(ctx.rawText);
+      return parseDynamicBankPdf(ctx.rawText, ctx.pdfVisualPages, {
+        paymentCodePrefixRegex: HSBC_TYPE_PREFIX,
+        inflowCodes: HSBC_INFLOW_CODES,
+        outflowCodes: HSBC_OUTFLOW_CODES,
+        institutionLabel: 'HSBC UK',
+      });
     }
     return parseHsbcCsv(ctx.rawText, ctx.csvRows);
   }

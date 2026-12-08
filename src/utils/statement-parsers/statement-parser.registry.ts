@@ -136,10 +136,12 @@ export class StatementParserRegistry {
 
     let rawText: string;
     let csvRows: string[][] | undefined;
+    let pdfVisualPages: StatementParserContext['pdfVisualPages'];
 
     if (fileFormat === 'pdf') {
       const extracted = await extractPdfTextLocally(buffer);
       rawText = extracted.text;
+      pdfVisualPages = extracted.visualPages;
     } else {
       rawText = buffer.toString('utf8');
       csvRows = parseCsvRows(rawText);
@@ -149,6 +151,7 @@ export class StatementParserRegistry {
       fileFormat,
       rawText,
       csvRows,
+      pdfVisualPages,
       fileName: request.fileName ?? null,
       accountId: request.accountId ?? null,
     };

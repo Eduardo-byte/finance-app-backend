@@ -1,5 +1,23 @@
 import { MAX_STATEMENT_FILE_BYTES } from './statement-parser.types';
 
+export interface PdfVisualFragment {
+  x: number;
+  right: number;
+  str: string;
+}
+
+export interface PdfVisualLine {
+  y: number;
+  text: string;
+  fragments: PdfVisualFragment[];
+}
+
+export interface ExtractedPdfResult {
+  text: string;
+  pageCount: number;
+  visualPages: PdfVisualLine[][];
+}
+
 interface PdfJsTextItem {
   str: string;
   transform: number[];
@@ -27,60 +45,57 @@ type PdfParseFn = (
   options?: PdfParseOptions,
 ) => Promise<PdfParseResult>;
 
-/**
- * Reconstructs visual table lines on a PDF page by grouping text fragments
- * sharing the same vertical Y coordinate (within 2pt tolerance) and ordering
- * fragments left-to-right by X coordinate. Preserves clear column gaps ("  ")
- * for multi-column UK bank statements (Date | Description | Paid Out | Paid In | Balance).
- */
-async function renderPagePreservingTableRows(
-  pageData: PdfJsPageData,
-): Promise<string> {
-  const textContent = await pageData.getTextContent({
-    normalizeWhitespace: false,
-    disableCombineTextItems: false,
-  });
+function buildVisualLinesFromItems(items: PdfJsTextItem[]): PdfVisualLine[] {
+  const rowsByY = new Map<number, PdfVisualFragment[]>();
 
-  const rowsByY = new Map<number, Array<{ x: number; str: string }>>();
-
-  for (const item of textContent.items) {
+  for (const item of items) {
     const trimmed = item.str?.trim();
     if (!trimmed) continue;
 
     const x = Number(item.transform?.[4] ?? 0);
+    const width = Number(item.width ?? trimmed.length * 4);
     const y = Number(item.transform?.[5] ?? 0);
     // Bucket within 2pt vertical tolerance so slightly misaligned columns stay on 1 line
     const yBucket = Math.round(y / 2) * 2;
     const existing = rowsByY.get(yBucket) || [];
-    existing.push({ x, str: trimmed });
+    existing.push({
+      x,
+      right: x + (width > 0 ? width : trimmed.length * 4),
+      str: trimmed,
+    });
     rowsByY.set(yBucket, existing);
   }
 
   const sortedYKeys = Array.from(rowsByY.keys()).sort((a, b) => b - a);
-  const lines: string[] = [];
+  const visualLines: PdfVisualLine[] = [];
 
   for (const yKey of sortedYKeys) {
-    const cols = rowsByY.get(yKey)!;
-    cols.sort((a, b) => a.x - b.x);
+    const fragments = rowsByY.get(yKey)!;
+    fragments.sort((a, b) => a.x - b.x);
 
     let line = '';
-    let prevX = -Infinity;
-    for (const col of cols) {
+    let prevRight = -Infinity;
+    for (const frag of fragments) {
       if (line.length === 0) {
-        line = col.str;
+        line = frag.str;
       } else {
-        const gap = col.x - prevX;
-        line += gap > 25 ? `  ${col.str}` : ` ${col.str}`;
+        const gap = frag.x - prevRight;
+        line += gap > 25 ? `  ${frag.str}` : ` ${frag.str}`;
       }
-      prevX = col.x + col.str.length * 4;
+      prevRight = Math.max(frag.right, frag.x + frag.str.length * 4);
     }
 
-    if (line.trim().length > 0) {
-      lines.push(line.trim());
+    const trimmedLine = line.trim();
+    if (trimmedLine.length > 0) {
+      visualLines.push({
+        y: yKey,
+        text: trimmedLine,
+        fragments,
+      });
     }
   }
 
-  return lines.join('\n');
+  return visualLines;
 }
 
 function unescapePdfLiteral(raw: string): string {
@@ -107,7 +122,6 @@ function extractUncompressedPdfTextFallback(buffer: Buffer): string {
     const block = blockMatch[1];
     const lineParts: string[] = [];
 
-    // Match (text) Tj or [(text) -10 (more)] TJ
     const tokenRegex =
       /\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj|\[([\s\S]*?)\]\s*TJ/g;
     let tok: RegExpExecArray | null;
@@ -133,13 +147,29 @@ function extractUncompressedPdfTextFallback(buffer: Buffer): string {
   return lines.join('\n').trim();
 }
 
+function buildFallbackVisualPages(text: string): PdfVisualLine[][] {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return [];
+  return [
+    lines.map((line, index) => ({
+      y: 760 - index * 14,
+      text: line,
+      fragments: [{ x: 40, right: 40 + line.length * 5, str: line }],
+    })),
+  ];
+}
+
 /**
- * Extracts text from a bank statement PDF 100% locally in Node.js using
- * pure-JS pdf-parse (zero external AI or network transmission — Rule F12).
+ * Extracts text AND column-preserving visual line coordinates from a bank
+ * statement PDF 100% locally in Node.js using pure-JS pdf-parse (zero external
+ * AI or network transmission — Rule F12).
  */
 export async function extractPdfTextLocally(
   buffer: Buffer,
-): Promise<{ text: string; pageCount: number }> {
+): Promise<ExtractedPdfResult> {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new Error('Statement PDF buffer is empty.');
   }
@@ -157,14 +187,27 @@ export async function extractPdfTextLocally(
     // Load lib/pdf-parse.js directly to avoid pdf-parse's CLI self-test wrapper
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const pdfParse = require('pdf-parse/lib/pdf-parse') as PdfParseFn;
+    const visualPages: PdfVisualLine[][] = [];
     const result = await pdfParse(buffer, {
-      pagerender: renderPagePreservingTableRows,
+      pagerender: async (pageData: PdfJsPageData) => {
+        const textContent = await pageData.getTextContent({
+          normalizeWhitespace: false,
+          disableCombineTextItems: false,
+        });
+        const visualLines = buildVisualLinesFromItems(textContent.items);
+        visualPages.push(visualLines);
+        return visualLines.map((line) => line.text).join('\n');
+      },
     });
     const text = (result?.text || '').trim();
     if (text.length > 0) {
       return {
         text,
-        pageCount: Math.max(1, Number(result.numpages || 1)),
+        pageCount: Math.max(
+          1,
+          Number(result.numpages || visualPages.length || 1),
+        ),
+        visualPages,
       };
     }
   } catch {
@@ -181,5 +224,6 @@ export async function extractPdfTextLocally(
   return {
     text: fallbackText,
     pageCount: 1,
+    visualPages: buildFallbackVisualPages(fallbackText),
   };
 }

@@ -1,3 +1,4 @@
+import { parseDynamicBankPdf } from './dynamic-pdf-table.util';
 import {
   ParsedStatementRowDraft,
   parseCsvRows,
@@ -8,9 +9,6 @@ import {
   StatementParserContext,
 } from './statement-parser.types';
 
-const CHASE_PDF_DATE_PREFIX =
-  /^(\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{2,4}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})\s+(.*)$/;
-const MONEY_TOKEN_REGEX = /[+-]?£?\d{1,3}(?:,\d{3})*\.\d{2}/gi;
 const SKIPPED_STATUS_REGEX =
   /\b(declined|failed|reverted|reversed|cancelled)\b/i;
 
@@ -162,140 +160,6 @@ function parseChaseCsv(
   };
 }
 
-function parseChasePdf(rawText: string): StatementParserAdapterOutput {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-
-  const warnings: string[] = [];
-  const rows: ParsedStatementRowDraft[] = [];
-
-  let openingBalanceMinor: number | null = null;
-  let closingBalanceMinor: number | null = null;
-  let runningBalanceMinor: number | null = null;
-
-  for (const line of lines) {
-    if (/^opening\s+balance/i.test(line)) {
-      const monies = line.match(MONEY_TOKEN_REGEX);
-      if (monies && monies.length > 0) {
-        const parsed = parseUkMoneyToMinor(monies[monies.length - 1]);
-        if (parsed !== null) {
-          openingBalanceMinor = parsed;
-          runningBalanceMinor = parsed;
-        }
-      }
-      continue;
-    }
-
-    if (/^closing\s+balance/i.test(line)) {
-      const monies = line.match(MONEY_TOKEN_REGEX);
-      if (monies && monies.length > 0) {
-        const parsed = parseUkMoneyToMinor(monies[monies.length - 1]);
-        if (parsed !== null) {
-          closingBalanceMinor = parsed;
-        }
-      }
-      continue;
-    }
-
-    const dateMatch = CHASE_PDF_DATE_PREFIX.exec(line);
-    if (!dateMatch) continue;
-    const txDate = parseUkDateToIso(dateMatch[1]);
-    if (!txDate) continue;
-
-    const body = dateMatch[2].trim();
-    const moneyMatches = [...body.matchAll(MONEY_TOKEN_REGEX)];
-    if (moneyMatches.length === 0) continue;
-
-    const firstMoneyIdx = moneyMatches[0].index ?? body.length;
-    const rawDesc = body.slice(0, firstMoneyIdx).trim();
-    if (!rawDesc || /^(opening|closing|total)\s+balance/i.test(rawDesc)) {
-      continue;
-    }
-
-    if (SKIPPED_STATUS_REGEX.test(rawDesc)) {
-      warnings.push(`Skipped declined/reverted Chase PDF row: ${rawDesc}.`);
-      continue;
-    }
-
-    let amountMinor: number | null = null;
-    let balanceAfterMinor: number | null = null;
-
-    if (moneyMatches.length >= 2) {
-      const rawAmt = moneyMatches[moneyMatches.length - 2][0];
-      const rawBal = moneyMatches[moneyMatches.length - 1][0];
-      const parsedAmt = parseUkMoneyToMinor(rawAmt);
-      const parsedBal = parseUkMoneyToMinor(rawBal);
-      if (parsedAmt === null || parsedBal === null) continue;
-
-      balanceAfterMinor = parsedBal;
-      if (runningBalanceMinor !== null) {
-        const delta = parsedBal - runningBalanceMinor;
-        if (Math.abs(delta) === Math.abs(parsedAmt)) {
-          amountMinor = delta;
-        }
-      }
-      if (amountMinor === null) {
-        if (rawAmt.trim().startsWith('-')) {
-          amountMinor = -Math.abs(parsedAmt);
-        } else if (rawAmt.trim().startsWith('+')) {
-          amountMinor = Math.abs(parsedAmt);
-        } else if (
-          /\b(interest|cashback|refund|salary|received|payment\s+from)\b/i.test(
-            rawDesc,
-          )
-        ) {
-          amountMinor = Math.abs(parsedAmt);
-        } else {
-          amountMinor = -Math.abs(parsedAmt);
-        }
-      }
-      runningBalanceMinor = parsedBal;
-    } else {
-      const rawAmt = moneyMatches[0][0];
-      const parsedAmt = parseUkMoneyToMinor(rawAmt);
-      if (parsedAmt === null || parsedAmt === 0) continue;
-
-      if (rawAmt.trim().startsWith('-')) {
-        amountMinor = -Math.abs(parsedAmt);
-      } else if (rawAmt.trim().startsWith('+')) {
-        amountMinor = Math.abs(parsedAmt);
-      } else if (
-        /\b(interest|cashback|refund|salary|received|payment\s+from)\b/i.test(
-          rawDesc,
-        )
-      ) {
-        amountMinor = Math.abs(parsedAmt);
-      } else {
-        amountMinor = -Math.abs(parsedAmt);
-      }
-      if (runningBalanceMinor !== null) {
-        runningBalanceMinor += amountMinor;
-      }
-    }
-
-    if (amountMinor === null || amountMinor === 0) continue;
-
-    rows.push({
-      txDate,
-      rawDescription: rawDesc,
-      amountMinor,
-      balanceAfterMinor,
-      rawType: null,
-      currency: 'GBP',
-    });
-  }
-
-  return {
-    openingBalanceMinor,
-    closingBalanceMinor,
-    currency: 'GBP',
-    rows,
-    warnings,
-  };
-}
-
 export class ChaseUkStatementParser implements StatementParserAdapter {
   readonly institution = 'chase' as const;
   readonly supportedFormats = ['csv', 'pdf'] as const;
@@ -336,7 +200,10 @@ export class ChaseUkStatementParser implements StatementParserAdapter {
 
   parse(ctx: StatementParserContext): StatementParserAdapterOutput {
     if (ctx.fileFormat === 'pdf') {
-      return parseChasePdf(ctx.rawText);
+      return parseDynamicBankPdf(ctx.rawText, ctx.pdfVisualPages, {
+        skippedStatusRegex: SKIPPED_STATUS_REGEX,
+        institutionLabel: 'Chase UK',
+      });
     }
     return parseChaseCsv(ctx.rawText, ctx.csvRows);
   }

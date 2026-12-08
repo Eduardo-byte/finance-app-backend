@@ -1,5 +1,6 @@
 export * from './statement-parser.types';
 export * from './pdf-text-extractor.util';
+export * from './dynamic-pdf-table.util';
 export * from './hsbc-uk.parser';
 export * from './chase-uk.parser';
 export * from './revolut-uk.parser';

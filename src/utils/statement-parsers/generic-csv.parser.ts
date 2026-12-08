@@ -1,3 +1,4 @@
+import { parseDynamicBankPdf } from './dynamic-pdf-table.util';
 import {
   ParsedStatementRowDraft,
   parseCsvRows,
@@ -28,10 +29,12 @@ function findColumnIndex(headers: string[], candidates: string[]): number {
 
 export class GenericCsvStatementParser implements StatementParserAdapter {
   readonly institution = 'generic_csv' as const;
-  readonly supportedFormats = ['csv'] as const;
+  readonly supportedFormats = ['csv', 'pdf'] as const;
 
   canParse(ctx: StatementParserContext): number {
-    if (ctx.fileFormat !== 'csv') return 0;
+    if (ctx.fileFormat === 'pdf') {
+      return ctx.rawText.trim().length > 0 ? 40 : 0;
+    }
     const rows = ctx.csvRows ?? parseCsvRows(ctx.rawText);
     if (rows.length < 2) return 0;
 
@@ -62,6 +65,11 @@ export class GenericCsvStatementParser implements StatementParserAdapter {
   }
 
   parse(ctx: StatementParserContext): StatementParserAdapterOutput {
+    if (ctx.fileFormat === 'pdf') {
+      return parseDynamicBankPdf(ctx.rawText, ctx.pdfVisualPages, {
+        institutionLabel: 'UK Bank',
+      });
+    }
     const csvRows = ctx.csvRows ?? parseCsvRows(ctx.rawText);
     const warnings: string[] = [];
     const rows: ParsedStatementRowDraft[] = [];
