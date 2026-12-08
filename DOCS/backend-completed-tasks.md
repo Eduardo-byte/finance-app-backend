@@ -3738,3 +3738,20 @@ npx tsc --noEmit && npm test && npm run lint
 2. Open **Money Hub → Budgets** as **Eduardo** (`primary.member@example.com`):
    - Step between **December 2026** and **November 2026** using `<` / `>`, confirm clear `Dec 2026` / `Nov 2026` badges, filter `All | Personal | Shared`, check the **Unified Allocation** progress card, and create/edit a budget with `Shared Household` & `Fixed / Variable`.
    - Switch to **Holiday Plans (1)**, expand **"How this is calculated"** on `December Festive & Family Break`, and create/edit a plan using quick presets (`Airport Parking`, `Car Rental`, `Groceries (away)`, etc.) while verifying standard monthly budgets stay completely unchanged.
+
+
+---
+
+## 2026-12-08 — Part C, Phase 10, Milestone 10.5: Frontend Savings Resilience & Internal Transfer Integration + Live Backend Verification *(Phase 10 Complete)*
+
+### What Was Changed
+
+- **Backend Code Changes:** None required — `GET /savings`, `GET /savings/resilience?view=personal|household`, `GET /savings/:id/contributions`, `POST /savings/:id/contribute`, and `POST /savings/:id/withdraw` were already live and matched the new frontend `SavingsService` 1:1.
+- **Branching & Verification:** Created `feat/10.5-savings-resilience-ui` off `develop`; verified zero backend regressions (**41/41 Jest suites, 295/295 tests passed**) and verified **4/4 live Supabase Cloud contracts** (`4` goals; Personal EF `6.01 mo` / Protected `£4,200` / Allocated `£1,630` / Net Month `+£150`; Household EF `9.44 mo` / Total `£8,230`).
+
+### How to Test This in the Frontend (Human User Guide)
+
+1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
+2. Open **Money Hub → Savings** as **Eduardo** (`primary.member@example.com`):
+   - Verify **Emergency Fund Coverage (`6.0 mo` Personal / `9.4 mo` Household)**, **Protected / Allocated / Unallocated** totals, and **Month Net (`+£150.00`)**.
+   - Test **Contribute** and **Withdraw** modals (including Withdrawal Reason selector & optional account transfer), expand **Recent Transfers** via the History icon, and edit any goal's type, priority, or monthly target.
