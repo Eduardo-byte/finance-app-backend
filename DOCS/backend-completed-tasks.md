@@ -3981,3 +3981,21 @@ npx tsc --noEmit && npm test && npm run lint
 2. Tap **Analytics → 24-Month Forecast** and test **Personal | Household**, **3M | 6M | 12M | 24M**, **Optimistic | Expected | Conservative**, **Balance | Savings | Debt | Net Worth** curve tabs, **Loan-Completion Disposable Jumps**, and tapping any monthly row to inspect its exact derivation sheet.
 3. Tap **Analytics → What-If Simulator**, browse all **13 Preset Templates**, test inline form validation in the scenario editor, tap **Compare** on a saved scenario to view the isolated Baseline vs Scenario comparison overlay & unconfirmed assumptions, and tap **Convert to Planned Events** to verify the explicit confirmation dialog (tapping **Cancel** unless you wish to commit real planned events/debts).
 4. Toggle **Light ⇄ Dark Mode** from the Dashboard and return to **Analytics** to confirm readable Dark Mode contrast.
+
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.7: Biometric Sign-In & App Unlock Auth Refresh Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed `POST /auth/login` and `POST /auth/refresh` in `AuthController` / `AuthService` already issue and rotate single-use Supabase GoTrue refresh tokens cleanly and reject expired/invalid refresh tokens with `401 Unauthorized`. Zero backend source modifications were needed for hardware-backed biometric sign-in and app unlock.
+- **Live Contract Verification:** Verified live `POST http://127.0.0.1:3979/auth/refresh` against Supabase Cloud (`your-supabase-project-ref`) — valid refresh token returned **`HTTP 201`** with a brand-new rotated `access_token` + `refresh_token`, the rotated JWT fetched `GET /user/profile` with **`HTTP 200`**, and an invalid refresh token returned **`HTTP 401`**. Also re-ran `phase-0-to-2` live suite: **`22/22` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaTransactions":0}`.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your NestJS backend is running and open Cadence on your phone (Pixel 11 / Pixel 9a with Fingerprint or Face Unlock enrolled) or emulator.
+2. Sign in once with email and password, enable **Biometric Sign-In** via the opt-in prompt (or **Settings → Security**), and verify with your fingerprint, face, or device PIN.
+3. Log out from **Settings**, then tap **"Sign in with Fingerprint / Face"** on **Login** to confirm 1-tap secure session restore via `POST /auth/refresh` (with rotated token saved back to hardware-backed SecureStore).
+4. Enable **Lock App on Launch & Resume** in **Settings → Security**, background the app for 4+ seconds, reopen to confirm the **Unlock Cadence** gate, and test **Forget This Device** + **Dark Mode** contrast.
