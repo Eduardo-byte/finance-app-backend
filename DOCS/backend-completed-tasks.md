@@ -3963,3 +3963,21 @@ npx tsc --noEmit && npm test && npm run lint
 3. Switch between **Payday Cycle** (anchored to your Settings payday) and **Calendar Month**, and toggle **Combined**, **My Share**, and **Household** to confirm live recalculation of Income, Spending, Net Cash Flow, Monthly Debt Repayments, Actual Net Savings, Cash Flow & Recurring trends, Net Financial Position, Fixed vs Variable, Essential vs Discretionary, Top Merchants, and Factual Insights (`"Why you are seeing this"`).
 4. Step forward into an empty future month in **Calendar Month** mode (confirming smooth month stepping across February and calm empty states) and tap **This month** to return.
 5. Tap **24-Month Forecast** and **What-If Simulator** to verify the top switcher, and toggle **Light ⇄ Dark Mode** from the Dashboard to confirm readable Dark Mode contrast.
+
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.6: 24-Month Forecast & What-If Simulator Frontend Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed all required Phase 7 REST endpoints and DTO validations — `GET /forecast` (`months`, `view`, `mode`), `GET/POST/PUT/DELETE /scenarios`, isolated `POST /scenarios/simulate` (Rule F11 zero real-table mutations across all 13 scenario templates), and explicit `{ confirm: true }` `POST /scenarios/:id/convert` (409 idempotency + compensating rollback) — were already delivered in Phase 7 (`ForecastModule` & `ScenariosModule`). Zero backend source modifications were needed.
+- **Live Contract Re-Verification:** Re-ran `VERIFY_BASE_URL=http://127.0.0.1:3979 node DOCS/ED-docs/cadence-prd/tests/phase-7/run-phase-7-live-verification.mjs` against live Supabase Cloud (`your-supabase-project-ref`) alongside the live Milestone 11.6 frontend on `Pixel_10_Pro`: **`14/14` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaSavingGoals":0,"leftoverQaScenarios":0}`, and `0` unexpected `4xx`/`5xx` server errors across live Forecast & What-If walkthroughs.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your local NestJS backend is running and open Cadence on your phone or Android emulator.
+2. Tap **Analytics → 24-Month Forecast** and test **Personal | Household**, **3M | 6M | 12M | 24M**, **Optimistic | Expected | Conservative**, **Balance | Savings | Debt | Net Worth** curve tabs, **Loan-Completion Disposable Jumps**, and tapping any monthly row to inspect its exact derivation sheet.
+3. Tap **Analytics → What-If Simulator**, browse all **13 Preset Templates**, test inline form validation in the scenario editor, tap **Compare** on a saved scenario to view the isolated Baseline vs Scenario comparison overlay & unconfirmed assumptions, and tap **Convert to Planned Events** to verify the explicit confirmation dialog (tapping **Cancel** unless you wish to commit real planned events/debts).
+4. Toggle **Light ⇄ Dark Mode** from the Dashboard and return to **Analytics** to confirm readable Dark Mode contrast.
