@@ -3871,3 +3871,23 @@ npx tsc --noEmit && npm test && npm run lint
 4. Tap **0% Transfer Simulator**, choose `Barclaycard 0% Balance Transfer`, and tap **Run 0% Transfer Comparison** to confirm all 4 deterministic comparisons (0% Transfer, Keep Current Path, Pay Off From Savings with Emergency Fund check, Pay Off From Monthly Income) plus the **Unconfirmed Assumptions** warning box render live without modifying real data.
 5. Test negative form validation by opening **+ Add Debt** and tapping **Save Debt** with an empty creditor, then optionally create a temporary debt, record a payment via **Record Payment**, test **Paid Off**, and delete it cleanly.
 6. Toggle **Personal ⇄ Household** and **Light ⇄ Dark Mode** to confirm full UI and API parity.
+
+
+
+---
+
+## 2026-12-08 — Phase 11, Milestone 11.3: Modular Frontend Transactions, Splits, Transfers & Responsibilities Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Confirmed all required REST endpoints, DTO validations (`CreateTransactionDto`, `UpdateTransactionDto`), integer-pence allocations (`replace_transaction_allocations` RPC), transfer balance triggers (`account_id` → `transfer_to_account_id`), refund netting, `responsibility_type` (`personal | agreed_responsibility | reimbursable_split`), `status` (`pending | posted`), 3-way `scope` (`shared | household | private`), and Couples RLS isolation were already delivered in Phases 2 & 3 (`TransactionsModule`). Zero backend source modifications were needed.
+- **Live Contract Re-Verification:** Re-ran `node docs/ED-docs/cadence-prd/tests/phase-3/run-phase-3-live-verification.mjs` against live Supabase Cloud (`your-supabase-project-ref`) alongside the new Milestone 11.3 frontend (`TransactionsScreen` + modular `TransactionForm`) on `Pixel_10_Pro`: **`9/9` PASS**, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaAccounts":0,"leftoverQaTransactions":0,"leftoverQaSettlements":0}`, and `0` unexpected `4xx`/`5xx` server errors across the live UI create/edit/delete session.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your local NestJS backend (`PORT=3020`) is running and open Cadence on your phone or Android emulator.
+2. Tap the **Transactions** tab and confirm live transactions load from Supabase Cloud with `Rule F5` monthly totals (internal transfers excluded, refunds netted) and distinct `Transfer`, `Refund`, `Pending`, `Agreed`, `Split`, and `Shared / Household / Private` badges.
+3. Tap the **`+`** button to open **New Transaction** and verify all 4 types (**Expense | Income | Transfer | Refund**), GBP (`£`) account balances, **Status** (**Posted | Pending**), 3-way **Privacy Scope**, and **Couple Responsibility & Splits** (showing Monica's name under `Paid By` and `Cost Split` fetched from `/household`).
+4. Test negative validation: tap **Save Transaction** with an empty amount (confirm inline red validation banner) and switch to **Transfer** selecting the same account as source and destination (confirm inline red guard).
+5. Create a small temporary test split expense (`£12.00`, `Pending`, `Reimbursable Split`, `50 / 50`), confirm it saves and appears in the ledger immediately, tap it to open **Edit Transaction**, and delete it via the trash icon so no test rows remain.
+6. Toggle **Light ⇄ Dark Mode** from the Dashboard and return to **Transactions** to confirm clean contrast and layout.
