@@ -3999,3 +3999,19 @@ npx tsc --noEmit && npm test && npm run lint
 2. Sign in once with email and password, enable **Biometric Sign-In** via the opt-in prompt (or **Settings → Security**), and verify with your fingerprint, face, or device PIN.
 3. Log out from **Settings**, then tap **"Sign in with Fingerprint / Face"** on **Login** to confirm 1-tap secure session restore via `POST /auth/refresh` (with rotated token saved back to hardware-backed SecureStore).
 4. Enable **Lock App on Launch & Resume** in **Settings → Security**, background the app for 4+ seconds, reopen to confirm the **Unlock Cadence** gate, and test **Forget This Device** + **Dark Mode** contrast.
+
+
+---
+
+## 2026-12-09 — Part D, Phase 13, Milestone 13.1: Expo Native Local AI Module Integration Check (No Backend Code Changes Required)
+
+### What Was Changed
+
+- **Backend Impact Assessment:** Milestone 13.1 creates the Android native Expo module (`finance-app/modules/expo-local-ai`) wrapping Google AI Edge LiteRT-LM (`0.20.1`) and optional Android AICore (`com.google.mlkit:genai-prompt:1.0.0`), plus its safe TypeScript bridge and RAM-aware capability helpers. No backend endpoints, DTOs, or Supabase migrations were required for Milestone 13.1 (per-user `on_device` provider priority persistence and model preferences will be added in Milestone 13.2).
+- **Live Compatibility Check:** Verified live NestJS backend (`PORT=3979` against Supabase Cloud `your-supabase-project-ref`) alongside the updated Milestone 13.1 frontend on `Pixel_10_Pro`: **`0` unexpected `4xx`/`5xx`** responses (`ZERO_4XX_5XX`) and **`0` leftover QA records**.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your NestJS backend is running and open Cadence in **Expo Go SDK 55** on your Android phone or emulator.
+2. Navigate through **Dashboard**, **AI Assistant**, **Settings**, and **Light ⇄ Dark Mode** to confirm the app boots and communicates normally with the backend with zero Expo Go native-module errors.
+3. Once **Milestone 13.2** adds the **Settings → On-Device AI & Model Downloader** UI and you install an Android build (`eas build --platform android --profile preview`), your Pixel 11 and Monica's Pixel 9a will detect local RAM, AICore status, and run `.litertlm` models directly on-device.
