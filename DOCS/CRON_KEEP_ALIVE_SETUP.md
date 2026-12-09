@@ -61,4 +61,4 @@ curl -i https://your-backend.onrender.com/health/db
 
 ## 5. Related Architecture Blueprint
 
-- Full free-tier math and architecture reference: [`DOCS/keep_alive.md`](./keep_alive.md)
+- Full free-tier math and architecture reference (archived): [`DOCS/archive/keep_alive.md`](./archive/keep_alive.md)

@@ -313,8 +313,7 @@ Whenever modifications are made to the code, the following reference files MUST 
 
 1.  📁 **`DOCS/backend_architecture.md` (finance-app-backend)**: Must be updated whenever a new file is added, a folder is restructured, or the backend logic flow changes.
 2.  📁 **`/Users/eduardobrito/Desktop/finance-app/DOCS/frontend_architecture.md`**: Must be updated whenever a new component, screen, or service is added to the frontend.
-3.  📁 **`DOCS/AI_ARCHITECTURE_GUIDE.md`**: Mapping of AI components, models, and repositories.
-4.  📁 **`DOCS/AI-overview-logic.md`**: Live code walkthroughs, ReAct loop mechanics, and Draft Interception logic.
+3.  **`DOCS/AI_ARCHITECTURE_GUIDE.md`**: Consolidated mapping of AI components, 4-provider routing, ReAct loop mechanics, Draft Interception, Receipt Vision, and BYOK governance.
 
 #### 📝 Mandatory Task Logging
 

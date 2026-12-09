@@ -1,3 +1,5 @@
+> **Archived Historical Document (Phase 14.1):** Kept for historical reference only. See the active architecture guides and `DOCS/PRD.md` for current shipped behavior.
+
 # PRD: PowerBI Replacement Datastore & 4-Hour Sync Worker
 
 **Status:** Draft / Ready for Review  

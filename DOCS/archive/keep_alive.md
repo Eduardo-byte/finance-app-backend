@@ -1,3 +1,5 @@
+> **Archived Historical Document (Phase 14.1):** Kept for historical reference only. See the active architecture guides and `DOCS/PRD.md` for current shipped behavior.
+
 # Keep-Alive System Blueprint (Render Free Tier + Supabase Free Tier)
 
 > **Purpose:** Implementation spec for a future AI agent or developer to prevent both **Render Free Tier** (15-minute idle spin-down) and **Supabase Free Tier** (7-day inactivity auto-pause) from going to sleep, while staying safely inside free-tier limits.

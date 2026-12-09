@@ -4119,3 +4119,22 @@ npx tsc --noEmit && npm test && npm run lint
 4. **Test Personal Home Wi-Fi Ollama:** Replace the URL with your local Ollama address (e.g., `http://192.168.1.50:11434` on phone or `http://10.0.2.2:11434` on emulator), tap **Save**, confirm the pill changes to **`Direct Home Wi-Fi`**, and tap **Test Connection** — confirm it probes Ollama directly over Wi-Fi and reports the number of models ready.
 5. **Test Encrypted BYOK & Removal:** Optionally paste a test OpenAI or Gemini key and tap **Save** — confirm the text box clears immediately and only a masked preview (e.g., `sk-p••••1234`) is shown. Tap the red trash icon and confirm **Remove** to permanently delete any test key or URL.
 6. **Verify Public User Safety:** If you sign up a brand-new test account (not Eduardo or Monica), confirm **Settings → AI Keys & Access** shows **`Standard Account · Free On-Device AI & BYOK`**, core budgeting/transactions/analytics work 100% free, and AI Chat asks for their own key/URL or free On-Device Phone AI instead of using your server keys.
+
+
+---
+
+## 2026-12-09 — Phase 14, Milestone 14.1: Docs Cleanup, Legacy Archival & AI Guide Consolidation
+
+### What Was Changed
+- **Deleted Obsolete / Foreign Docs:** Removed `DOCS/JWT_MASTER_GUIDE.md` (foreign RSA microservice doc) and `DOCS/.DS_Store`.
+- **Archived Legacy Blueprints:** Moved `DOCS/example-prd.md` → `DOCS/archive/example-prd.md` and `DOCS/keep_alive.md` → `DOCS/archive/keep_alive.md` (superseded by live `DOCS/CRON_KEEP_ALIVE_SETUP.md`), adding historical archive banners.
+- **Consolidated AI Architecture Guide:** Merged `DOCS/AI-overview-logic.md` into `DOCS/AI_ARCHITECTURE_GUIDE.md` (bringing every file path under `src/ai/`, ReAct turn loop, Draft Interception, 4-provider Local-First routing, Tier-1 On-Device LiteRT-LM + Pixel 11 Gemini Nano 4 TPU, Multimodal Receipt Vision, and `super_admin` / AES-256-GCM BYOK governance to 100% parity with shipped Phase 13.5 code), then deleted `DOCS/AI-overview-logic.md`.
+- **Broken Link Cleanup:** Updated stale references in `DOCS/CRON_KEEP_ALIVE_SETUP.md` and `DOCS/Rules.md`.
+
+### Tests & Verification Results
+- Verified `0` stale links across active docs/READMEs and `0` retired `gpt-4o` references in `DOCS/AI_ARCHITECTURE_GUIDE.md`.
+- `npm run lint` (`0` errors, `0` warnings), `npm run build` (`0` errors), `npm test && TZ=Europe/London npm test` (**44/44 suites, 327/327 tests passed**).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+1. Because Milestone 14.1 is a documentation cleanup and consolidation pass with zero runtime source code changes, open Cadence on your phone or Android emulator and confirm **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, **Analytics**, and **Settings** continue loading and responding normally without any regressions.
+2. Open `finance-app-backend/DOCS/AI_ARCHITECTURE_GUIDE.md` in your editor to verify it now serves as the single up-to-date reference for Cadence's 4-provider AI routing, Draft Interception, Receipt Scanner, and BYOK security model.
