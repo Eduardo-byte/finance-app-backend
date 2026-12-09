@@ -161,3 +161,59 @@ Rules:
 5. Do not include any markdown format blocks, backticks, or JSON commentary. Return ONLY the valid raw JSON.
 `;
 }
+
+export function buildReceiptExtractionPrompt(params: {
+  accounts: Record<string, unknown>[];
+  categories: Record<string, unknown>[];
+  householdMembers: HouseholdMember[];
+  userNote?: string;
+  todayIso?: string;
+}): string {
+  const today = params.todayIso || new Date().toISOString().split('T')[0];
+  const accountList = params.accounts
+    .map((acc) => {
+      const name = typeof acc.name === 'string' ? acc.name : 'Account';
+      const type = typeof acc.type === 'string' ? acc.type : 'checking';
+      return `- ${name} (${type})`;
+    })
+    .join('\n');
+  const categoryList = params.categories
+    .filter((cat) => (cat.type || 'expense') === 'expense')
+    .map((cat) => (typeof cat.name === 'string' ? cat.name : ''))
+    .filter(Boolean)
+    .join(', ');
+  const memberList = params.householdMembers
+    .map((m) => m.displayName)
+    .join(', ');
+
+  return `You are a calm, accurate UK receipt scanner for a personal and couples finance app.
+Today is ${today}.
+
+Examine the UK receipt photo and extract the merchant, final GBP (£) total paid, receipt date, best matching expense category from the user's real categories, and couple split defaults.
+${params.userNote ? `User note for this receipt: "${params.userNote}"` : ''}
+
+User's available expense categories: ${categoryList || 'Groceries, Dining Out, Transport, Utilities, Shopping, General'}
+User's available accounts:
+${accountList || '- Main Checking (checking)'}
+Household members: ${memberList || 'Me'}
+
+Return ONLY a valid raw JSON object (no markdown fences, no emojis) matching this exact schema:
+{
+  "merchant": "Merchant or shop name (e.g. Tesco Express)",
+  "amount": 12.45,
+  "date": "YYYY-MM-DD (use ${today} if the receipt date is unclear)",
+  "categoryName": "Exact best matching category name from the user's list above",
+  "accountName": "Best matching account name if shown on receipt (e.g. card hint) or empty string",
+  "scope": "household" | "shared" | "private",
+  "responsibilityType": "personal" | "agreed_responsibility" | "reimbursable_split",
+  "allocationMode": "mine" | "equal_split" | "partner",
+  "lineItemsSummary": "Short comma-separated summary of key items (max 120 chars)",
+  "confidence": 0.92
+}
+
+Rules:
+1. Extract the FINAL total paid in GBP (£) as a positive number (e.g. 5.55), ignoring subtotal or change given.
+2. Convert UK receipt dates (DD/MM/YYYY or DD/MM/YY) strictly into ISO YYYY-MM-DD format.
+3. If the user note mentions splitting 50/50 or sharing with their partner, set "allocationMode": "equal_split", "responsibilityType": "reimbursable_split", and "scope": "household". Otherwise default to "allocationMode": "mine", "responsibilityType": "personal", and "scope": "household".
+4. Never use emojis anywhere. Return raw JSON only.`;
+}

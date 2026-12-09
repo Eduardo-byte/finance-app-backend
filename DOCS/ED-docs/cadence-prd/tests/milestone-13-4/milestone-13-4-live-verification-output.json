@@ -1,0 +1,77 @@
+{
+  "phase": "milestone-13-4",
+  "executedAt": "2026-12-09T12:40:05.787Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 7,
+  "passed": 7,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "leftoverQaRows": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "13.4 Security",
+      "name": "Unauthenticated POST /ai/receipt/scan",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "13.4 Negative Validation",
+      "name": "Rejects empty body (neither imageBase64 nor rawExtractionJson)",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "13.4 Negative Validation",
+      "name": "Rejects unsupported mimeType (application/pdf)",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "13.4 On-Device Zero-Upload Draft",
+      "name": "POST /ai/receipt/scan converts on-device JSON into editable TransactionDraft (UK date + 50/50 couple split + 0 silent writes)",
+      "expected": "201 + actionType=create_transaction + date=2026-12-09 + equal_split + 0 DB writes",
+      "actual": "HTTP 201 amount=5.55 date=2026-12-09 alloc=equal_split deltaRows=0",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "13.4 Live Local Multimodal Vision",
+      "name": "POST /ai/receipt/scan reads real UK Tesco Express £5.55 PNG via free local Mac Ollama (gemma4:latest) vision",
+      "expected": "201 + providerUsed=ollama + Tesco merchant + £5.55 amount + editable draft",
+      "actual": "HTTP 201 provider=ollama model=gemma4:latest merchant=\"Tesco Express\" amount=5.55",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "13.4 Local Only Vision Guard",
+      "name": "POST /ai/receipt/scan with ai_local_only=true blocks direct Gemini vision with clean 503",
+      "expected": "503 + \"Local Only mode is enabled...\"",
+      "actual": "HTTP 503 msg=\"Local Only mode is enabled. Paid cloud providers are blocked in your Settings.\"",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "13.4 Cross-Partner RLS",
+      "name": "Monica's receipt scan draft options contain 0 of Eduardo's personal accounts",
+      "expected": "201 + leakedEduardoAccount=false",
+      "actual": "HTTP 201 eduOnlyAccounts=4 monDraftAccountOptions=3 leaked=false",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

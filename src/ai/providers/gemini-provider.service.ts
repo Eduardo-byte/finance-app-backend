@@ -183,4 +183,73 @@ export class GeminiProviderService {
 
     throw new Error('Gemini API returned empty generateContent chat response');
   }
+
+  async getVisionCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    imageBase64: string,
+    mimeType = 'image/jpeg',
+    model?: string,
+  ): Promise<string> {
+    const gemini = this.getGeminiConfig();
+    const activeModel = model && model !== 'default' ? model : gemini.model;
+
+    if (!gemini.apiKey) {
+      throw new Error('Google Gemini API key is missing');
+    }
+
+    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();
+    console.log(
+      `[GeminiProvider] Attempting receipt vision with model "${activeModel}"...`,
+    );
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${activeModel}:generateContent`;
+
+    const response = await this.fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-goog-api-key': gemini.apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: cleanBase64,
+                  },
+                },
+                { text: userPrompt },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
+        }),
+      },
+      25000,
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Gemini API returned status ${response.status}: ${await response.text()}`,
+      );
+    }
+
+    const resJson = (await response.json()) as GeminiResponse;
+    const text = resJson.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (text) {
+      return text;
+    }
+
+    throw new Error('Gemini API returned empty vision response');
+  }
 }

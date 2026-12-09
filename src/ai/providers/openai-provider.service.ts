@@ -148,4 +148,66 @@ export class OpenAiProviderService {
 
     throw new Error('OpenAI API returned empty chat response');
   }
+
+  async getVisionCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    imageBase64: string,
+    mimeType = 'image/jpeg',
+    model?: string,
+  ): Promise<string> {
+    const openai = this.getOpenAIConfig();
+    const activeModel = model && model !== 'default' ? model : openai.model;
+
+    if (!openai.apiKey) {
+      throw new Error('OpenAI API key is missing');
+    }
+
+    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();
+    const dataUrl = `data:${mimeType};base64,${cleanBase64}`;
+    console.log(
+      `[OpenAIProvider] Attempting receipt vision with model "${activeModel}"...`,
+    );
+    const url = 'https://api.openai.com/v1/chat/completions';
+
+    const response = await this.fetchWithTimeout(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openai.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: userPrompt },
+                { type: 'image_url', image_url: { url: dataUrl } },
+              ],
+            },
+          ],
+          response_format: { type: 'json_object' },
+        }),
+      },
+      25000,
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `OpenAI API returned status ${response.status}: ${await response.text()}`,
+      );
+    }
+
+    const resJson = (await response.json()) as OpenAiResponse;
+    const text = resJson.choices?.[0]?.message?.content?.trim();
+    if (text) {
+      return text;
+    }
+
+    throw new Error('OpenAI API returned empty vision response');
+  }
 }

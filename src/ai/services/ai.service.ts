@@ -181,6 +181,54 @@ export class AiService {
     return { responseText, providerUsed: 'ollama', modelUsed: targetModel };
   }
 
+  private async invokeSingleVisionCompletion(
+    provider: AiCloudOrLocalProvider,
+    systemPrompt: string,
+    userPrompt: string,
+    imageBase64: string,
+    mimeType: string,
+    model?: string,
+  ): Promise<AiCompletionResult> {
+    const targetModel =
+      model && model !== 'default'
+        ? model
+        : this.resolveDefaultModelForProvider(provider);
+
+    if (provider === 'openai') {
+      const responseText = await this.openaiProvider.getVisionCompletion(
+        systemPrompt,
+        userPrompt,
+        imageBase64,
+        mimeType,
+        model,
+      );
+      return { responseText, providerUsed: 'openai', modelUsed: targetModel };
+    }
+
+    if (provider === 'gemini') {
+      const responseText = await this.geminiProvider.getVisionCompletion(
+        systemPrompt,
+        userPrompt,
+        imageBase64,
+        mimeType,
+        model,
+      );
+      return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
+    }
+
+    const res = await this.ollamaProvider.getVisionCompletionWithMeta(
+      systemPrompt,
+      userPrompt,
+      imageBase64,
+      model,
+    );
+    return {
+      responseText: res.text,
+      providerUsed: 'ollama',
+      modelUsed: res.modelUsed,
+    };
+  }
+
   /**
    * Core Orchestration:
    * - Routes straight to the chosen provider if a specific model or provider is targeted.
@@ -323,6 +371,83 @@ export class AiService {
 
     throw new ServiceUnavailableException(
       'All AI providers are currently unavailable, unconfigured, or mismatching model settings.',
+    );
+  }
+
+  /**
+   * Multimodal Vision Orchestration (e.g. UK Receipt Photo Scanner) supporting
+   * Mac Ollama Gemma 4 vision, Gemini 3.8 Flash vision, and OpenAI vision while
+   * strictly enforcing user provider priority, strict segments, and Local Only mode.
+   */
+  async getAiVisionCompletion(
+    systemPrompt: string,
+    userPrompt: string,
+    imageBase64: string,
+    mimeType = 'image/jpeg',
+    preferredProvider = 'auto',
+    model?: string,
+    providerOrder?: readonly string[],
+    options?: AiRoutingExecutionOptions,
+  ): Promise<AiCompletionResult> {
+    const localOnly = Boolean(options?.localOnly);
+    const directProvider = this.resolveDirectProvider(preferredProvider, model);
+    if (directProvider) {
+      if (localOnly && directProvider !== 'ollama') {
+        throw new ServiceUnavailableException(
+          'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
+        );
+      }
+      return this.invokeSingleVisionCompletion(
+        directProvider,
+        systemPrompt,
+        userPrompt,
+        imageBase64,
+        mimeType,
+        model || options?.tierModels?.[directProvider],
+      );
+    }
+
+    const normalizedPreferred =
+      preferredProvider?.trim().toLowerCase() || 'auto';
+    if (
+      normalizedPreferred === 'auto' ||
+      normalizedPreferred === 'local' ||
+      normalizedPreferred === 'on_device'
+    ) {
+      const chain = extractServerExecutableProviders(
+        providerOrder,
+        process.env.AI_PROVIDER_ORDER,
+        localOnly,
+        Boolean(options?.strictProviderOrder),
+      );
+
+      for (const provider of chain) {
+        try {
+          return await this.invokeSingleVisionCompletion(
+            provider,
+            systemPrompt,
+            userPrompt,
+            imageBase64,
+            mimeType,
+            options?.tierModels?.[provider],
+          );
+        } catch (err) {
+          console.warn(
+            `[AiService] Vision provider "${provider}" failed in fallback chain (${chain.join(' -> ')}):`,
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
+
+      if (localOnly) {
+        throw new ServiceUnavailableException(
+          'Local Only mode is enabled and your Mac Ollama host could not scan this receipt right now. Paid cloud providers were skipped.',
+        );
+      }
+    }
+
+    throw new ServiceUnavailableException(
+      'No vision AI provider could read this receipt right now. Please try again or check Settings.',
     );
   }
 

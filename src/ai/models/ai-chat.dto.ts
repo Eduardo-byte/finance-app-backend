@@ -8,6 +8,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -283,4 +284,83 @@ export interface LocalAiInterpretResponseDto {
   systemPrompt?: string;
   toolSummaryMessage?: string;
   response?: Record<string, unknown>;
+}
+
+export const SUPPORTED_RECEIPT_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+export class ScanReceiptRequestDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(10_500_000, {
+    message: 'Receipt image is too large. Please capture a smaller photo.',
+  })
+  imageBase64?: string;
+
+  @IsOptional()
+  @IsIn(Array.from(SUPPORTED_RECEIPT_MIME_TYPES), {
+    message: 'mimeType must be one of: image/jpeg, image/png, image/webp.',
+  })
+  mimeType?: (typeof SUPPORTED_RECEIPT_MIME_TYPES)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(50_000)
+  rawExtractionJson?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+
+  @IsOptional()
+  @IsString()
+  provider?: string;
+
+  @IsOptional()
+  @IsString()
+  model?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsIn(Array.from(VALID_AI_PROVIDER_TIERS), {
+    each: true,
+    message:
+      'providerOrder entries must each be one of: on_device, ollama, openai, gemini.',
+  })
+  providerOrder?: AiProviderTier[];
+
+  @IsOptional()
+  @IsBoolean()
+  strictProviderOrder?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  providerUsed?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  modelUsed?: string;
+}
+
+export interface ReceiptExtractionSummaryDto {
+  merchant: string;
+  amount: number;
+  date: string;
+  categoryName: string;
+  lineItemsSummary: string;
+  confidence: number;
+}
+
+export interface ScanReceiptResponseDto {
+  reply: string;
+  draft: Record<string, unknown>;
+  extraction: ReceiptExtractionSummaryDto;
+  providerUsed: string;
+  modelUsed: string;
 }

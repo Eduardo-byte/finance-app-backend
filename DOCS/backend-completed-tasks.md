@@ -4064,3 +4064,27 @@ npx tsc --noEmit && npm test && npm run lint
 3. Tap **`Phone Gemma 4 E2B`** in Expo Go and tap **`Safe to Spend today`** to verify the honest plain-English APK guidance message (zero silent cloud fallback).
 4. Open **Settings → AI Provider Priority**, select **Phone First**, return to **AI Assistant** on **`Auto (My Order)`**, and ask **`What is my Safe to Spend today?`** — verify seamless Tier-1 → Tier-2 Mac Ollama (`gemma4:latest`) live GBP response (or direct on-device execution + editable Draft Confirmation Cards on a native Android build).
 5. Turn **Local Only — Never Call Paid Cloud** ON in **Settings**, return to **AI Assistant**, select **`GPT-5.4 Mini`**, and send a prompt — verify paid cloud is blocked cleanly with `"Local Only mode is enabled. Paid cloud providers are blocked in your Settings."` and verify **Dark Mode** contrast.
+
+
+---
+
+## 2026-12-09 — Part D, Phase 13, Milestone 13.4: Multimodal Receipt Photo Scanner Vision API (`POST /ai/receipt/scan`)
+
+### What Was Changed
+
+- **Multimodal Vision Providers (`src/ai/providers/ollama-provider.service.ts`, `gemini-provider.service.ts`, `openai-provider.service.ts`, `src/ai/services/ai.service.ts`):**
+  - Added native image support to `OllamaProviderService` (`getVisionCompletionWithMeta` using `/api/chat` `images: [base64]` for local Gemma 4 vision), `GeminiProviderService` (`getVisionCompletion` using `inline_data` on `gemini-3.8-flash`), and `OpenAiProviderService` (`getVisionCompletion` using `image_url` on `gpt-5.4-mini`).
+  - Added `AiService.getAiVisionCompletion(...)` executing the user's configured priority order, `strictProviderOrder` segments, `tierModels`, and strict HTTP `503` `Local Only` guard.
+- **Receipt Scan Endpoint & UK Draft Extraction (`src/ai/core/prompts.ts`, `src/ai/models/ai-chat.dto.ts`, `src/ai/services/ai-chat.service.ts`, `src/ai/controllers/ai-chat.controller.ts`):**
+  - Added `@UseGuards(AuthGuard)` `POST /ai/receipt/scan` (`ScanReceiptRequestDto` validating MIME type `image/jpeg|png|webp`, payload size cap `<= 10.5M` chars, and rejecting empty payloads with `400`).
+  - Supports **both** zero-upload Tier-1 on-device vision (`rawExtractionJson`, so photos scanned on Pixel 11 / Pixel 9a never leave the phone) and server-side vision (`imageBase64`), normalizing GBP (`£`) totals, UK `DD/MM/YYYY` → `YYYY-MM-DD` dates, expense categories, and 50/50 couple split cues straight into a UUID-resolved editable `TransactionDraft` via `AiChatMapper.toActionDraft` (**zero silent DB writes**).
+- **Tests & Live Proof-of-Work Evidence:**
+  - Added `test/unit/ai-receipt-scanner.spec.ts` (`43/43` suites, `316/316` tests PASS in UTC & `TZ=Europe/London`, ESLint `0/0`, `nest build` clean).
+  - Committed repeatable live multimodal vision, Draft Parity & Cross-Partner RLS verification under `DOCS/ED-docs/cadence-prd/tests/milestone-13-4/` (`7/7` PASS — including live local Mac Ollama `gemma4:latest` reading a real UK Tesco Express `£5.55` receipt PNG to the exact penny with `£0.00` cloud spend, `0` silent DB writes, and `0` leaked Eduardo accounts in Monica's scan; `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaRows":0}`).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Restart your NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) and open **Cadence** on your phone or emulator.
+2. **Test from Transactions:** Open the **Transactions** tab and tap the **`Receipt`** button beside **`Import`**, choose **Take Receipt Photo** or **Choose From Gallery**, optionally enter a note such as `"Split 50/50 with Monica"`, and tap **Scan Receipt**.
+3. Confirm the scanned merchant, `£` total, date, suggested category, account, and couple split appear inside the editable **`TransactionDraftCard`** (nothing is saved until you tap **Confirm**!).
+4. **Test from AI Assistant:** Open the **AI Assistant** tab, tap the **Camera** icon beside the chat input box, scan a receipt, and confirm the editable **`TransactionDraftCard`** renders right inside your chat thread; test **Local Only** mode and **Dark Mode** contrast as well.

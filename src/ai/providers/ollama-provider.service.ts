@@ -12,6 +12,7 @@ interface OllamaResponse {
 interface OllamaChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: string[];
 }
 
 interface OllamaTagsResponse {
@@ -458,6 +459,24 @@ export class OllamaProviderService {
           content: msg.content,
         })),
       { role: 'user', content: message },
+    ];
+    return this.runOllamaWithFallback('chat', { messages }, model);
+  }
+
+  async getVisionCompletionWithMeta(
+    systemPrompt: string,
+    userPrompt: string,
+    imageBase64: string,
+    model?: string,
+  ): Promise<OllamaGenerationResult> {
+    const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();
+    const messages: OllamaChatMessage[] = [
+      { role: 'system', content: systemPrompt },
+      {
+        role: 'user',
+        content: userPrompt,
+        images: [cleanBase64],
+      },
     ];
     return this.runOllamaWithFallback('chat', { messages }, model);
   }

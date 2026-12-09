@@ -11,6 +11,8 @@ import {
   LocalAiContextResponseDto,
   LocalAiInterpretRequestDto,
   LocalAiInterpretResponseDto,
+  ScanReceiptRequestDto,
+  ScanReceiptResponseDto,
 } from 'src/ai/models/ai-chat.dto';
 import { AiChatService } from 'src/ai/services/ai-chat.service';
 
@@ -87,6 +89,17 @@ export class AiChatController {
       ? { id: req.user.id, email: req.user.email }
       : undefined;
     return this.aiChatService.interpretLocalResponse(body, caller);
+  }
+
+  @Post('receipt/scan')
+  async scanReceipt(
+    @Body() body: ScanReceiptRequestDto,
+    @Req() req?: AuthenticatedAiRequest,
+  ): Promise<ScanReceiptResponseDto> {
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
+    return this.aiChatService.scanReceipt(body, caller);
   }
 
   @Post('confirm-action')

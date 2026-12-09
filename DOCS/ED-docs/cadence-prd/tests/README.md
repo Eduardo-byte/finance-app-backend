@@ -1,10 +1,10 @@
-# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–13.3)
+# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–13.4)
 
 - **Updated:** 2026-12-09
-- **Branch:** `feat/13.3-tier1-on-device-inference-fallback (branched off develop)`
-- **Completed PRD Scope Covered:** **47 / 47 completed backend-verified milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B` + `Milestone 13.2` + `Milestone 13.3`)
-- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **42/42 suites (311/311 tests)** in both UTC & `TZ=Europe/London`
-- **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`195/195` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
+- **Branch:** `feat/13.4-multimodal-receipt-scanner (branched off develop)`
+- **Completed PRD Scope Covered:** **48 / 48 completed backend-verified milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B` + `Milestone 13.2` + `Milestone 13.3` + `Milestone 13.4`)
+- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **43/43 suites (316/316 tests)** in both UTC & `TZ=Europe/London`
+- **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`202/202` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
 
 ---
 
@@ -25,6 +25,7 @@
 | **milestone-11-1b** | Milestone 11.1B (Local Ollama Reliability, MLX/num_ctx, Honest 503 & 120s Timeout) | `10/10` PASS | `CLEANED` | [Evidence](./milestone-11-1b/milestone-11-1b-evidence.md) · [Runner](./milestone-11-1b/run-milestone-11-1b-live-verification.mjs) · [cURL](./milestone-11-1b/curl-commands.md) · [JSON](./milestone-11-1b/milestone-11-1b-live-verification-output.json) |
 | **milestone-13-2** | Milestone 13.2 (4-Provider AI Order `on_device` vs `ollama`, `ai_local_only`, `ai_tier_models` JSONB & Cross-Partner RLS Isolation) | `13/13` PASS | `CLEANED` | [Evidence](./milestone-13-2/milestone-13-2-evidence.md) · [Runner](./milestone-13-2/run-milestone-13-2-live-verification.mjs) · [cURL](./milestone-13-2/curl-commands.md) · [JSON](./milestone-13-2/milestone-13-2-live-verification-output.json) |
 | **milestone-13-3** | Milestone 13.3 (RLS-Safe `/ai/local/context` & `/ai/local/interpret`, 100% Rule F17 Draft Interception, Strict Hybrid Segment Routing & Clean `503` Local Only Guard) | `12/12` PASS | `CLEANED` | [Evidence](./milestone-13-3/milestone-13-3-evidence.md) · [Runner](./milestone-13-3/run-milestone-13-3-live-verification.mjs) · [cURL](./milestone-13-3/curl-commands.md) · [JSON](./milestone-13-3/milestone-13-3-live-verification-output.json) |
+| **milestone-13-4** | Milestone 13.4 (Multimodal Receipt Vision `POST /ai/receipt/scan` via Mac Ollama Gemma 4, Gemini 3.8 Flash, OpenAI & Zero-Upload On-Device JSON → `TransactionDraft` + Cross-Partner RLS) | `7/7` PASS | `CLEANED` | [Evidence](./milestone-13-4/milestone-13-4-evidence.md) · [Runner](./milestone-13-4/run-milestone-13-4-live-verification.mjs) · [cURL](./milestone-13-4/curl-commands.md) · [JSON](./milestone-13-4/milestone-13-4-live-verification-output.json) |
 
 ---
 

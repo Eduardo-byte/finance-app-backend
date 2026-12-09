@@ -9,7 +9,10 @@ import {
 } from '../core/types';
 import { stripGhostConfirmText } from '../core/draft-builder';
 import { normalizeProviderOrder, sanitizeAiTierModels } from '../core/models';
-import { buildSystemPrompt } from '../core/prompts';
+import {
+  buildReceiptExtractionPrompt,
+  buildSystemPrompt,
+} from '../core/prompts';
 import {
   AiChatMapper,
   AiFetchedState,
@@ -22,6 +25,8 @@ import {
   LocalAiInterpretRequestDto,
   LocalAiInterpretResponseDto,
   LocalAiToolCallDto,
+  ScanReceiptRequestDto,
+  ScanReceiptResponseDto,
 } from '../models/ai-chat.dto';
 import { AiToolRegistry } from './tool-registry.service';
 import { AiActionRouter } from './action-router.service';
@@ -510,6 +515,285 @@ export class AiChatService {
         providerUsed,
         modelUsed,
       }),
+    };
+  }
+
+  /**
+   * Scans a UK receipt photo (via server multimodal vision OR zero-upload
+   * on-device `rawExtractionJson`) and builds a 100% Human-in-the-Loop
+   * `TransactionDraft` via `AiChatMapper.toActionDraft` with zero silent DB writes.
+   */
+  async scanReceipt(
+    request: ScanReceiptRequestDto,
+    caller?: AiCallerContext,
+  ): Promise<ScanReceiptResponseDto> {
+    const rawImage = request.imageBase64?.trim() ?? '';
+    const rawLocalJson = request.rawExtractionJson?.trim() ?? '';
+    if (!rawImage && !rawLocalJson) {
+      throw new BadRequestException(
+        'Provide either a receipt photo (imageBase64) or on-device rawExtractionJson.',
+      );
+    }
+
+    const fetchedState: FetchedState = createEmptyAiFetchedState();
+    const activeUser = await this.resolveCaller(caller);
+
+    let householdMembers: AiHouseholdMemberRef[] = [];
+    if (this.aiToolExecutor) {
+      try {
+        householdMembers = await this.aiToolExecutor.preloadCoreContext(
+          fetchedState,
+          activeUser,
+        );
+      } catch (err) {
+        console.warn('Error pre-loading receipt scan context:', err);
+      }
+    }
+
+    let rawResponseText = rawLocalJson;
+    let providerUsed = request.providerUsed?.trim() || 'on_device';
+    let modelUsed = request.modelUsed?.trim() || 'Phone Vision';
+
+    if (!rawLocalJson) {
+      const profileRecord = fetchedState.household?.data?.profile;
+      const rawProfileOrder = profileRecord?.ai_provider_order;
+      const savedProfileOrder: string[] | undefined = Array.isArray(
+        rawProfileOrder,
+      )
+        ? rawProfileOrder.filter(
+            (item): item is string => typeof item === 'string',
+          )
+        : undefined;
+      const effectiveProviderOrder: readonly string[] | undefined =
+        request.providerOrder && request.providerOrder.length > 0
+          ? request.providerOrder
+          : savedProfileOrder;
+      const localOnly = profileRecord?.ai_local_only === true;
+      const tierModels = sanitizeAiTierModels(profileRecord?.ai_tier_models);
+
+      const receiptPrompt = buildReceiptExtractionPrompt({
+        accounts: fetchedState.accounts?.data ?? [],
+        categories: fetchedState.categories?.data ?? [],
+        householdMembers: householdMembers.map((m) => ({
+          id: m.id,
+          displayName: m.display_name,
+        })),
+        userNote: request.note?.trim() || undefined,
+      });
+
+      const userPrompt = request.note?.trim()
+        ? `Extract this UK receipt into the required JSON schema. Additional user note: ${request.note.trim()}`
+        : 'Extract this UK receipt into the required JSON schema.';
+
+      const completion = await this.aiService.getAiVisionCompletion(
+        receiptPrompt,
+        userPrompt,
+        rawImage,
+        request.mimeType || 'image/jpeg',
+        request.provider || 'auto',
+        request.model,
+        effectiveProviderOrder,
+        {
+          localOnly,
+          tierModels,
+          ...(request.strictProviderOrder ? { strictProviderOrder: true } : {}),
+        },
+      );
+
+      rawResponseText = completion.responseText;
+      providerUsed = completion.providerUsed;
+      modelUsed = completion.modelUsed;
+    }
+
+    const parsed = this.parseReceiptExtractionJson(
+      rawResponseText,
+      request.note,
+    );
+    const description = parsed.lineItemsSummary
+      ? `${parsed.merchant} (${parsed.lineItemsSummary})`
+      : parsed.merchant;
+
+    const draft = this.mapActionToDraft(
+      {
+        type: 'create_transaction',
+        parameters: {
+          amount: parsed.amount,
+          type: 'expense',
+          account_name: parsed.accountName || undefined,
+          category_name: parsed.categoryName,
+          note: description,
+          date: parsed.date,
+          scope: parsed.scope,
+          responsibility_type: parsed.responsibilityType,
+          allocation_mode: parsed.allocationMode,
+          status: 'posted',
+        },
+      },
+      fetchedState,
+    );
+
+    const draftWithConfidence: Record<string, unknown> = {
+      ...(draft as unknown as Record<string, unknown>),
+      confidence: parsed.confidence,
+    };
+
+    const amountStr =
+      parsed.amount > 0 ? `£${parsed.amount.toFixed(2)}` : '£0.00';
+    const reply =
+      parsed.amount > 0
+        ? `I scanned your receipt from ${parsed.merchant} for ${amountStr} (${parsed.categoryName}). Review or edit the details below, then tap Confirm to save.`
+        : `I read the receipt from ${parsed.merchant}, but could not confirm the total cleanly. Tap Edit below to enter the £ amount and review before confirming.`;
+
+    return {
+      reply,
+      draft: draftWithConfidence,
+      extraction: {
+        merchant: parsed.merchant,
+        amount: parsed.amount,
+        date: parsed.date,
+        categoryName: parsed.categoryName,
+        lineItemsSummary: parsed.lineItemsSummary,
+        confidence: parsed.confidence,
+      },
+      providerUsed,
+      modelUsed,
+    };
+  }
+
+  private parseReceiptAmount(raw: unknown): number {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+      return Math.round(raw * 100) / 100;
+    }
+    if (typeof raw === 'string') {
+      const cleaned = raw.replace(/[£$,\s]/g, '');
+      const parsed = Number.parseFloat(cleaned);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return Math.round(parsed * 100) / 100;
+      }
+    }
+    return 0;
+  }
+
+  private normalizeReceiptDate(raw: unknown): string {
+    const today = new Date().toISOString().split('T')[0];
+    if (typeof raw !== 'string') return today;
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const ukMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+    if (ukMatch) {
+      const day = ukMatch[1].padStart(2, '0');
+      const month = ukMatch[2].padStart(2, '0');
+      const year = ukMatch[3].length === 2 ? `20${ukMatch[3]}` : ukMatch[3];
+      return `${year}-${month}-${day}`;
+    }
+    return today;
+  }
+
+  private parseReceiptExtractionJson(
+    rawText: string,
+    userNote?: string,
+  ): {
+    merchant: string;
+    amount: number;
+    date: string;
+    categoryName: string;
+    accountName: string;
+    scope: 'household' | 'shared' | 'private';
+    responsibilityType:
+      | 'personal'
+      | 'agreed_responsibility'
+      | 'reimbursable_split';
+    allocationMode: 'mine' | 'equal_split' | 'partner';
+    lineItemsSummary: string;
+    confidence: number;
+  } {
+    let record: Record<string, unknown> = {};
+    try {
+      record = this.cleanAndParseJson(rawText);
+    } catch {
+      record = {};
+    }
+
+    const pickStr = (...keys: string[]): string => {
+      for (const key of keys) {
+        const val = record[key];
+        if (typeof val === 'string' && val.trim().length > 0) {
+          return val.trim();
+        }
+      }
+      return '';
+    };
+
+    const merchant =
+      pickStr('merchant', 'store', 'vendor', 'shop', 'description') ||
+      'Receipt Purchase';
+    const amount = this.parseReceiptAmount(
+      record.amount ??
+        record.total ??
+        record.total_amount ??
+        record.totalAmount,
+    );
+    const date = this.normalizeReceiptDate(record.date ?? record.receiptDate);
+    const categoryName =
+      pickStr('categoryName', 'category_name', 'category') || 'Groceries';
+    const accountName = pickStr('accountName', 'account_name', 'account');
+    const lineItemsSummary = pickStr(
+      'lineItemsSummary',
+      'line_items_summary',
+      'items',
+    ).slice(0, 120);
+
+    const rawScope = pickStr('scope').toLowerCase();
+    const scope: 'household' | 'shared' | 'private' =
+      rawScope === 'private' || rawScope === 'shared' ? rawScope : 'household';
+
+    const noteIndicatesSplit =
+      typeof userNote === 'string' &&
+      /\b(50\/50|split|half|shared with|share with)\b/i.test(userNote);
+
+    const rawAlloc = pickStr('allocationMode', 'allocation_mode').toLowerCase();
+    const allocationMode: 'mine' | 'equal_split' | 'partner' =
+      noteIndicatesSplit || rawAlloc === 'equal_split'
+        ? 'equal_split'
+        : rawAlloc === 'partner'
+          ? 'partner'
+          : 'mine';
+
+    const rawResp = pickStr(
+      'responsibilityType',
+      'responsibility_type',
+    ).toLowerCase();
+    const responsibilityType:
+      | 'personal'
+      | 'agreed_responsibility'
+      | 'reimbursable_split' =
+      allocationMode === 'equal_split' || rawResp === 'reimbursable_split'
+        ? 'reimbursable_split'
+        : rawResp === 'agreed_responsibility'
+          ? 'agreed_responsibility'
+          : 'personal';
+
+    const rawConf = Number(record.confidence);
+    const confidence =
+      Number.isFinite(rawConf) && rawConf > 0 && rawConf <= 1
+        ? Math.round(rawConf * 100) / 100
+        : amount > 0
+          ? 0.85
+          : 0.4;
+
+    return {
+      merchant,
+      amount,
+      date,
+      categoryName,
+      accountName,
+      scope,
+      responsibilityType,
+      allocationMode,
+      lineItemsSummary,
+      confidence,
     };
   }
 
