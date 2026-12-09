@@ -1,0 +1,116 @@
+{
+  "phase": "milestone-13-5",
+  "executedAt": "2026-12-09T13:19:47.991Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 11,
+  "passed": 11,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "qaUserIdDeleted": "e821c019-9ea5-4611-9e8c-65daa39e05e5",
+    "leftoverQaCredentials": 0,
+    "leftoverQaProfiles": 0,
+    "leftoverQaAuthUser": false
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "13.5 Security",
+      "name": "Unauthenticated /ai/credentials routes return 401",
+      "expected": "401 on GET/PUT/POST-test/DELETE",
+      "actual": "GET=401 PUT=401 TEST=401 DEL=401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "13.5 Super Admin Role",
+      "name": "Eduardo & Monica have super_admin role and canUseOwnerManagedAi=true",
+      "expected": "Both role=super_admin and canUseOwnerManagedAi=true",
+      "actual": "ed=super_admin/true mon=super_admin/true",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "13.5 Public User Default",
+      "name": "New public user defaults to role=user and canUseOwnerManagedAi=false",
+      "expected": "role=user, canUseOwnerManagedAi=false",
+      "actual": "profile.role=user creds.role=user ownerAi=false",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "13.5 Zero Diagnostic Leakage",
+      "name": "GET /ai/models for public user leaks zero owner config or Mac Ollama host",
+      "expected": "openai=false, gemini=false, ollama.reachable=false, activeHost=null",
+      "actual": "openai=false gemini=false ollama=false host=null",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "13.5 Anti-Escalation (API)",
+      "name": "PUT /user/profile with { role: \"super_admin\" } is rejected and role stays user",
+      "expected": "HTTP 400 and role=user",
+      "actual": "HTTP 400, role=user",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "13.5 Anti-Escalation (DB Trigger)",
+      "name": "Direct PostgREST UPDATE profiles SET role=\"super_admin\" blocked by trigger (42501)",
+      "expected": "PostgreSQL error 42501 and role=user",
+      "actual": "code=42501 role=user",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "13.5 Zero Owner Quota Leakage",
+      "name": "Public user without BYOK gets 503 across auto chat, direct OpenAI chat, and vision receipt scan",
+      "expected": "503 on all 3 endpoints",
+      "actual": "autoChat=503 directOpenAi=503 receiptVision=503",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "13.5 BYOK Encryption",
+      "name": "PUT /ai/credentials encrypts OpenAI key with AES-256-GCM (v1:...) and returns masked preview only",
+      "expected": "HTTP 200, maskedPreview=sk-p••••7766, ciphertext v1:..., 0 plaintext in response or DB",
+      "actual": "HTTP 200 preview=sk-p••••7766 prefix=v1:",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "13.5 Owner-Only RLS Matrix",
+      "name": "user_ai_credentials visible ONLY to owner (anon blocked/0, Eduardo 0, Monica 0, owner 1)",
+      "expected": "anon=0/blocked, eduardo=0, monica=0, owner=1",
+      "actual": "anonBlockedOrEmpty=true eduardo=0 monica=0 owner=1",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "13.5 SSRF Guard",
+      "name": "Blocks AWS/GCP metadata IP, plain HTTP public URL, and embedded URL credentials",
+      "expected": "400 on all 3 malicious URLs",
+      "actual": "meta=400 publicHttp=400 embeddedCreds=400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "13.5 LAN Ollama & Delete",
+      "name": "Saves LAN Ollama normalized as direct_lan, passes 1-tap test, and deletes both credentials cleanly",
+      "expected": "save=200 direct_lan, test=ok direct_lan, delete clears both",
+      "actual": "save=200/direct_lan test=201/true delOpenAi=false delOllama=false",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

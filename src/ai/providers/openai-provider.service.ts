@@ -11,9 +11,22 @@ interface OpenAiResponse {
 
 @Injectable()
 export class OpenAiProviderService {
-  private getOpenAIConfig() {
+  private resolveApiKey(
+    apiKeyOverride?: string | null,
+    allowServerDefault = true,
+  ): string | undefined {
+    const custom = apiKeyOverride?.trim();
+    if (custom) return custom;
+    if (!allowServerDefault) return undefined;
+    return process.env.OPENAI_API_KEY?.trim();
+  }
+
+  private getOpenAIConfig(
+    apiKeyOverride?: string | null,
+    allowServerDefault = true,
+  ) {
     return {
-      apiKey: process.env.OPENAI_API_KEY,
+      apiKey: this.resolveApiKey(apiKeyOverride, allowServerDefault),
       model: process.env.OPENAI_MODEL || AI_MODELS.openai.defaultModel,
     };
   }
@@ -42,12 +55,20 @@ export class OpenAiProviderService {
     systemPrompt: string,
     userPrompt: string,
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const openai = this.getOpenAIConfig();
+    const openai = this.getOpenAIConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : openai.model;
 
     if (!openai.apiKey) {
-      throw new Error('OpenAI API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own OpenAI API key in Settings -> AI Keys & Access to use OpenAI.'
+          : 'OpenAI API key is missing',
+      );
     }
 
     console.log(
@@ -95,12 +116,20 @@ export class OpenAiProviderService {
     history: { role: string; content: string }[],
     message: string,
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const openai = this.getOpenAIConfig();
+    const openai = this.getOpenAIConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : openai.model;
 
     if (!openai.apiKey) {
-      throw new Error('OpenAI API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own OpenAI API key in Settings -> AI Keys & Access to use OpenAI.'
+          : 'OpenAI API key is missing',
+      );
     }
 
     console.log(
@@ -155,12 +184,20 @@ export class OpenAiProviderService {
     imageBase64: string,
     mimeType = 'image/jpeg',
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const openai = this.getOpenAIConfig();
+    const openai = this.getOpenAIConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : openai.model;
 
     if (!openai.apiKey) {
-      throw new Error('OpenAI API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own OpenAI API key in Settings -> AI Keys & Access to use OpenAI.'
+          : 'OpenAI API key is missing',
+      );
     }
 
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();

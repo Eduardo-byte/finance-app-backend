@@ -39,6 +39,9 @@ export class UserMapper {
 
   toProfileResponse(row: Record<string, unknown>): UserProfileResponseDto {
     const result: UserProfileResponseDto = { ...row };
+    if (row.role === 'super_admin' || row.role === 'user') {
+      result.role = row.role;
+    }
     if (typeof row.show_ai_insights === 'boolean') {
       result.show_ai_insights = row.show_ai_insights;
     }

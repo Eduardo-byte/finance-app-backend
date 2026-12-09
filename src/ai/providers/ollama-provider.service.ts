@@ -1,5 +1,11 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { AI_MODELS, resolveOllamaFallbackModels } from '../core/models';
+import { assertPublicHttpsOllamaSafe } from '../core/ollama-url-guard';
+
+export interface OllamaHostOverrideOptions {
+  baseUrl?: string | null;
+  allowServerDefault?: boolean;
+}
 
 interface OllamaResponse {
   response?: string;
@@ -128,8 +134,28 @@ export class OllamaProviderService {
    * Probes configured Mac Ollama hosts in priority order
    * (OLLAMA_MAC_MINI_URL -> OLLAMA_MBP_URL -> OLLAMA_URL) using a fast 1.5s cap.
    */
-  async discoverStatus(): Promise<OllamaHostDiscoveryResult> {
-    const hosts = this.getCandidateHosts();
+  async discoverStatus(
+    hostOverride?: OllamaHostOverrideOptions,
+  ): Promise<OllamaHostDiscoveryResult> {
+    let hosts: string[] = [];
+    if (hostOverride?.baseUrl?.trim()) {
+      try {
+        const safe = await assertPublicHttpsOllamaSafe(hostOverride.baseUrl);
+        hosts = [safe.normalizedUrl];
+      } catch {
+        hosts = [];
+      }
+    } else if (hostOverride?.allowServerDefault === false) {
+      return {
+        reachable: false,
+        activeHost: null,
+        hostsChecked: 0,
+        installedModels: [],
+      };
+    } else {
+      hosts = this.getCandidateHosts();
+    }
+
     const probeTimeoutMs = this.getProbeTimeoutMs();
 
     for (let idx = 0; idx < hosts.length; idx++) {
@@ -302,11 +328,14 @@ export class OllamaProviderService {
     mode: 'generate' | 'chat',
     input: { prompt?: string; messages?: OllamaChatMessage[] },
     requestedModel?: string,
+    hostOverride?: OllamaHostOverrideOptions,
   ): Promise<OllamaGenerationResult> {
-    const discovery = await this.discoverStatus();
+    const discovery = await this.discoverStatus(hostOverride);
     if (!discovery.reachable || !discovery.activeHost) {
       throw new ServiceUnavailableException(
-        `Your local Ollama host could not be reached after checking ${discovery.hostsChecked} configured address(es). Make sure Ollama is running on your Mac or switch to Auto / Cloud models above.`,
+        hostOverride?.allowServerDefault === false
+          ? 'No reachable Personal Ollama HTTPS URL is configured. Add one in Settings -> AI Keys & Access, use your phone LAN URL over Wi-Fi, or use free On-Device Phone AI.'
+          : `Your local Ollama host could not be reached after checking ${discovery.hostsChecked} configured address(es). Make sure Ollama is running on your Mac or switch to Auto / Cloud models above.`,
       );
     }
 
@@ -428,11 +457,13 @@ export class OllamaProviderService {
     systemPrompt: string,
     userPrompt: string,
     model?: string,
+    hostOverride?: OllamaHostOverrideOptions,
   ): Promise<OllamaGenerationResult> {
     return this.runOllamaWithFallback(
       'generate',
       { prompt: `${systemPrompt}\n\n${userPrompt}` },
       model,
+      hostOverride,
     );
   }
 
@@ -441,6 +472,7 @@ export class OllamaProviderService {
     history: { role: string; content: string }[],
     message: string,
     model?: string,
+    hostOverride?: OllamaHostOverrideOptions,
   ): Promise<OllamaGenerationResult> {
     const messages: OllamaChatMessage[] = [
       {
@@ -460,7 +492,12 @@ export class OllamaProviderService {
         })),
       { role: 'user', content: message },
     ];
-    return this.runOllamaWithFallback('chat', { messages }, model);
+    return this.runOllamaWithFallback(
+      'chat',
+      { messages },
+      model,
+      hostOverride,
+    );
   }
 
   async getVisionCompletionWithMeta(
@@ -468,6 +505,7 @@ export class OllamaProviderService {
     userPrompt: string,
     imageBase64: string,
     model?: string,
+    hostOverride?: OllamaHostOverrideOptions,
   ): Promise<OllamaGenerationResult> {
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();
     const messages: OllamaChatMessage[] = [
@@ -478,7 +516,12 @@ export class OllamaProviderService {
         images: [cleanBase64],
       },
     ];
-    return this.runOllamaWithFallback('chat', { messages }, model);
+    return this.runOllamaWithFallback(
+      'chat',
+      { messages },
+      model,
+      hostOverride,
+    );
   }
 
   async getCompletion(

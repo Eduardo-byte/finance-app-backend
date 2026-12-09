@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/ai/services/ai.service';
+import { AiCredentialsService } from 'src/ai/services/ai-credentials.service';
 import { buildDashboardInsightsPrompt } from '../../ai/core/prompts';
 import { getUtcMonthBounds } from 'src/utils/common/date.util';
 import { isAccountEligibleForSafeToSpend } from 'src/utils/accounts/account-eligibility.util';
@@ -59,6 +60,8 @@ export class DashboardService {
   constructor(
     private readonly supabaseService: SupabaseService,
     private readonly aiService: AiService,
+    @Optional()
+    private readonly aiCredentialsService?: AiCredentialsService,
   ) {
     // Initialized
   }
@@ -221,13 +224,31 @@ Upcoming recurring bills:
 ${formattedBills}
 `;
 
-        // Leverage the smart, fault-tolerant AiService (OpenAI -> Gemini -> Ollama/LLaMA)
-        const { responseText, providerUsed } =
-          await this.aiService.getAiCompletion(
-            systemPrompt,
-            userPrompt,
-            'local',
-          );
+        // Leverage the smart, fault-tolerant AiService under caller governance policy
+        const authUser = this.aiCredentialsService
+          ? await this.getClient()
+              .auth.getUser()
+              .catch(() => null)
+          : null;
+        const callerId = authUser?.data?.user?.id;
+        const policy =
+          this.aiCredentialsService && callerId
+            ? await this.aiCredentialsService.resolveExecutionPolicy(callerId)
+            : undefined;
+        const { responseText, providerUsed } = policy
+          ? await this.aiService.getAiCompletion(
+              systemPrompt,
+              userPrompt,
+              'local',
+              undefined,
+              undefined,
+              { policy },
+            )
+          : await this.aiService.getAiCompletion(
+              systemPrompt,
+              userPrompt,
+              'local',
+            );
 
         console.log(
           `Smart dashboard insights generated successfully via ${providerUsed}!`,

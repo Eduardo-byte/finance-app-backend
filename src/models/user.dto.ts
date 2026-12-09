@@ -107,6 +107,7 @@ export class UpdateUserProfileDto {
 export interface UserProfileResponseDto {
   id?: string;
   email?: string | null;
+  role?: 'super_admin' | 'user';
   first_name?: string | null;
   last_name?: string | null;
   payday_day?: number | null;

@@ -28,8 +28,13 @@ export class AiChatController {
   }
 
   @Get('models')
-  async getModels(): Promise<AiModelsDiscoveryResponseDto> {
-    return this.aiChatService.getAvailableModels();
+  async getModels(
+    @Req() req?: AuthenticatedAiRequest,
+  ): Promise<AiModelsDiscoveryResponseDto> {
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
+    return this.aiChatService.getAvailableModels(caller);
   }
 
   @Post('chat')

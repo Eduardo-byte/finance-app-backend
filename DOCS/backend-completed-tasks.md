@@ -4088,3 +4088,34 @@ npx tsc --noEmit && npm test && npm run lint
 2. **Test from Transactions:** Open the **Transactions** tab and tap the **`Receipt`** button beside **`Import`**, choose **Take Receipt Photo** or **Choose From Gallery**, optionally enter a note such as `"Split 50/50 with Monica"`, and tap **Scan Receipt**.
 3. Confirm the scanned merchant, `£` total, date, suggested category, account, and couple split appear inside the editable **`TransactionDraftCard`** (nothing is saved until you tap **Confirm**!).
 4. **Test from AI Assistant:** Open the **AI Assistant** tab, tap the **Camera** icon beside the chat input box, scan a receipt, and confirm the editable **`TransactionDraftCard`** renders right inside your chat thread; test **Local Only** mode and **Dark Mode** contrast as well.
+
+
+---
+
+## 2026-12-09 — Phase 13, Milestone 13.5: Public Multi-User AI Governance, Super Admin Role & Encrypted BYOK
+
+### What Was Changed
+- **Supabase Cloud Migration (`20261209130000_ai_governance_super_admin_and_byok.sql`):**
+  - Added `public.profiles.role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('super_admin', 'user'))`, assigning `'super_admin'` strictly to Eduardo & Monica.
+  - Added `BEFORE INSERT OR UPDATE` anti-self-escalation trigger `trg_prevent_profile_role_self_escalation` blocking any `authenticated` or `anon` JWT from forging or elevating `profiles.role` (`ERRCODE 42501`).
+  - Created strictly owner-only `public.user_ai_credentials` (`UNIQUE (user_id, provider)`, `REVOKE ALL FROM anon`, owner-only RLS policies `auth.uid() = user_id` — zero household sharing).
+- **Encrypted BYOK & SSRF-Safe Personal Ollama Backend Slice (`src/ai/`):**
+  - Added `src/ai/core/credentials-crypto.ts` (AES-256-GCM encryption `v1:<iv>:<tag>:<cipher>` via `AI_CREDENTIALS_ENCRYPTION_KEY`, non-reversible `maskAiSecret` previews).
+  - Added `src/ai/core/ollama-url-guard.ts` blocking cloud metadata IPs (`169.254.169.254`, `0.0.0.0`, `metadata.google.internal`), CGNAT, embedded credentials, and plain HTTP public URLs while classifying private LAN IPs as `direct_lan` and public HTTPS endpoints as `backend_https` with DNS SSRF verification.
+  - Added `src/ai/models/ai-credentials.dto.ts`, `src/ai/repositories/ai-credentials.repository.ts`, `src/ai/services/ai-credentials.service.ts`, and `src/ai/controllers/ai-credentials.controller.ts` (`GET/PUT /ai/credentials`, `POST /ai/credentials/test`, `DELETE /ai/credentials/:provider`).
+- **Strict Per-Caller AI Policy Isolation:**
+  - Upgraded `OpenAiProviderService`, `GeminiProviderService`, `OllamaProviderService`, `AiService`, `AiChatService`, `DashboardService`, and `DashboardSummaryService` so `role = 'user'` callers can NEVER consume owner `OPENAI_API_KEY`, `GEMINI_API_KEY`, server Mac Ollama hosts, or host diagnostics.
+  - Exposed read-only `role` on `GET /user/profile` (`UserMapper`) and hardened `UserService.updateProfile` to return `400 BadRequestException` on empty/stripped-only payloads (such as `{ "role": "super_admin" }`).
+
+### Tests & Verification Results
+- **Phase 1 Automated Checks:** `npm run lint` (`0` errors, `0` warnings), `npm run build` (`0` errors), `npm test && TZ=Europe/London npm test` (**44/44 suites, 327/327 tests passed**, including `test/unit/ai-governance-byok.spec.ts`).
+- **Phase 2 Live Supabase Cloud & RLS Verification (`DOCS/ED-docs/cadence-prd/tests/milestone-13-5/`):** **11/11 checks PASSED, 0 failed**, proving `401` guards, Eduardo & Monica `super_admin`, fresh public QA user `role = 'user'`, `0` diagnostic/owner-key leakage on `GET /ai/models`, API `400` + PostgreSQL trigger `42501` anti-escalation, `503` zero-quota leakage across Chat & Receipt Vision, AES-256-GCM at-rest encryption (`v1:...`), owner-only RLS matrix (`anon = 0`, Eduardo `0`, Monica `0`, owner `1`), SSRF `400` rejections, LAN Ollama save/test/delete, and **`0` leftover QA rows/users** (`TEARDOWN_PROOF: CLEANED`).
+- **Phase 3 Defect Caught & Fixed:** Live verification caught `PUT /user/profile` with `{ "role": "super_admin" }` returning `HTTP 500` after `ValidationPipe` stripped `role` to `{}`; fixed with an empty-update guard in `UserService.updateProfile` (`HTTP 400`) + unit regression test.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+1. Open Cadence on your Android phone or emulator signed in as **Eduardo** (or **Monica**) and tap the **Settings** gear icon on the Dashboard.
+2. Scroll down to **AI Keys & Access**: confirm the emerald banner reads **`Super Admin · Managed AI Included`**, letting you know your account already has server-hosted OpenAI, Gemini, and home Mac Ollama access included.
+3. **Test SSRF Security Validation:** In the **Personal Ollama URL** box, enter `http://169.254.169.254/latest/meta-data` and tap **Save** — confirm the app blocks it immediately with *"Cloud metadata or link-local IP addresses are blocked for security reasons."*
+4. **Test Personal Home Wi-Fi Ollama:** Replace the URL with your local Ollama address (e.g., `http://192.168.1.50:11434` on phone or `http://10.0.2.2:11434` on emulator), tap **Save**, confirm the pill changes to **`Direct Home Wi-Fi`**, and tap **Test Connection** — confirm it probes Ollama directly over Wi-Fi and reports the number of models ready.
+5. **Test Encrypted BYOK & Removal:** Optionally paste a test OpenAI or Gemini key and tap **Save** — confirm the text box clears immediately and only a masked preview (e.g., `sk-p••••1234`) is shown. Tap the red trash icon and confirm **Remove** to permanently delete any test key or URL.
+6. **Verify Public User Safety:** If you sign up a brand-new test account (not Eduardo or Monica), confirm **Settings → AI Keys & Access** shows **`Standard Account · Free On-Device AI & BYOK`**, core budgeting/transactions/analytics work 100% free, and AI Chat asks for their own key/URL or free On-Device Phone AI instead of using your server keys.

@@ -197,6 +197,11 @@ export class UserService {
     }
 
     const mappedUpdates = this.userMapper.toUpdatePersistence(updates);
+    if (Object.keys(mappedUpdates).length === 0) {
+      throw new BadRequestException(
+        'No valid profile fields were provided to update.',
+      );
+    }
     const updated = await this.userRepository.updateProfile(
       userId,
       mappedUpdates,

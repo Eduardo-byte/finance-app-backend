@@ -18,9 +18,22 @@ interface GeminiContent {
 
 @Injectable()
 export class GeminiProviderService {
-  private getGeminiConfig() {
+  private resolveApiKey(
+    apiKeyOverride?: string | null,
+    allowServerDefault = true,
+  ): string | undefined {
+    const custom = apiKeyOverride?.trim();
+    if (custom) return custom;
+    if (!allowServerDefault) return undefined;
+    return process.env.GEMINI_API_KEY?.trim();
+  }
+
+  private getGeminiConfig(
+    apiKeyOverride?: string | null,
+    allowServerDefault = true,
+  ) {
     return {
-      apiKey: process.env.GEMINI_API_KEY,
+      apiKey: this.resolveApiKey(apiKeyOverride, allowServerDefault),
       model: process.env.GEMINI_MODEL || AI_MODELS.gemini.defaultModel,
     };
   }
@@ -49,12 +62,20 @@ export class GeminiProviderService {
     systemPrompt: string,
     userPrompt: string,
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const gemini = this.getGeminiConfig();
+    const gemini = this.getGeminiConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : gemini.model;
 
     if (!gemini.apiKey) {
-      throw new Error('Google Gemini API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own Google Gemini API key in Settings -> AI Keys & Access to use Gemini.'
+          : 'Google Gemini API key is missing',
+      );
     }
 
     console.log(
@@ -107,12 +128,20 @@ export class GeminiProviderService {
     history: { role: string; content: string }[],
     message: string,
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const gemini = this.getGeminiConfig();
+    const gemini = this.getGeminiConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : gemini.model;
 
     if (!gemini.apiKey) {
-      throw new Error('Google Gemini API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own Google Gemini API key in Settings -> AI Keys & Access to use Gemini.'
+          : 'Google Gemini API key is missing',
+      );
     }
 
     console.log(
@@ -190,12 +219,20 @@ export class GeminiProviderService {
     imageBase64: string,
     mimeType = 'image/jpeg',
     model?: string,
+    options?: { apiKeyOverride?: string | null; allowServerDefault?: boolean },
   ): Promise<string> {
-    const gemini = this.getGeminiConfig();
+    const gemini = this.getGeminiConfig(
+      options?.apiKeyOverride,
+      options?.allowServerDefault ?? true,
+    );
     const activeModel = model && model !== 'default' ? model : gemini.model;
 
     if (!gemini.apiKey) {
-      throw new Error('Google Gemini API key is missing');
+      throw new Error(
+        options?.allowServerDefault === false
+          ? 'Add your own Google Gemini API key in Settings -> AI Keys & Access to use Gemini.'
+          : 'Google Gemini API key is missing',
+      );
     }
 
     const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/i, '').trim();

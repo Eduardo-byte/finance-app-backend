@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { AiService } from 'src/ai/services/ai.service';
+import { AiCredentialsService } from 'src/ai/services/ai-credentials.service';
 import { AiChatRepository } from 'src/ai/repositories/ai-chat.repository';
 import {
   AgentAction,
@@ -51,12 +52,22 @@ export class AiChatService {
     private readonly aiChatMapper: AiChatMapper = new AiChatMapper(),
     @Optional()
     private readonly aiToolExecutor?: AiToolExecutorService,
+    @Optional()
+    private readonly aiCredentialsService?: AiCredentialsService,
   ) {
     // Initialized
   }
 
-  async getAvailableModels(): Promise<AiModelsDiscoveryResponseDto> {
-    const discovery = await this.aiService.discoverAvailableModels();
+  async getAvailableModels(
+    caller?: AiCallerContext,
+  ): Promise<AiModelsDiscoveryResponseDto> {
+    const policy =
+      this.aiCredentialsService && caller?.id
+        ? await this.aiCredentialsService.resolveExecutionPolicy(caller.id)
+        : undefined;
+    const discovery = policy
+      ? await this.aiService.discoverAvailableModels(policy)
+      : await this.aiService.discoverAvailableModels();
     return this.aiChatMapper.toModelsDiscoveryResponse(discovery);
   }
 
@@ -116,6 +127,9 @@ export class AiChatService {
         : savedProfileOrder;
     const localOnly = profileRecord?.ai_local_only === true;
     const tierModels = sanitizeAiTierModels(profileRecord?.ai_tier_models);
+    const executionPolicy = this.aiCredentialsService
+      ? await this.aiCredentialsService.resolveExecutionPolicy(activeUser.id)
+      : undefined;
 
     const MAX_TURNS = 5;
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
@@ -126,7 +140,10 @@ export class AiChatService {
       const systemPrompt = buildSystemPrompt(systemContext);
 
       const hasRoutingOptions =
-        localOnly || Object.keys(tierModels).length > 0 || strictProviderOrder;
+        localOnly ||
+        Object.keys(tierModels).length > 0 ||
+        strictProviderOrder ||
+        Boolean(executionPolicy);
       const completion = hasRoutingOptions
         ? await this.aiService.getAiChatCompletion(
             systemPrompt,
@@ -139,6 +156,7 @@ export class AiChatService {
               localOnly,
               tierModels,
               ...(strictProviderOrder ? { strictProviderOrder: true } : {}),
+              ...(executionPolicy ? { policy: executionPolicy } : {}),
             },
           )
         : await this.aiService.getAiChatCompletion(
@@ -570,6 +588,9 @@ export class AiChatService {
           : savedProfileOrder;
       const localOnly = profileRecord?.ai_local_only === true;
       const tierModels = sanitizeAiTierModels(profileRecord?.ai_tier_models);
+      const executionPolicy = this.aiCredentialsService
+        ? await this.aiCredentialsService.resolveExecutionPolicy(activeUser.id)
+        : undefined;
 
       const receiptPrompt = buildReceiptExtractionPrompt({
         accounts: fetchedState.accounts?.data ?? [],
@@ -597,6 +618,7 @@ export class AiChatService {
           localOnly,
           tierModels,
           ...(request.strictProviderOrder ? { strictProviderOrder: true } : {}),
+          ...(executionPolicy ? { policy: executionPolicy } : {}),
         },
       );
 

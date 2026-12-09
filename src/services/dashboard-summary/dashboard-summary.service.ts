@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { SupabaseService } from 'src/db/supabase.service';
 import { AiService } from 'src/ai/services/ai.service';
+import { AiCredentialsService } from 'src/ai/services/ai-credentials.service';
 import { buildDashboardInsightsPrompt } from '../../ai/core/prompts';
 import { UserRepository } from 'src/repositories/user/user.repository';
 import { AccountsRepository } from 'src/repositories/accounts/accounts.repository';
@@ -74,6 +75,8 @@ export class DashboardSummaryService {
     private readonly debtsRepository?: DebtsRepository,
     @Optional()
     private readonly savingsRepository?: SavingsRepository,
+    @Optional()
+    private readonly aiCredentialsService?: AiCredentialsService,
   ) {
     // Initialized
   }
@@ -461,12 +464,32 @@ Upcoming recurring bills:
 ${formattedBills}
 `;
 
-        const { responseText, providerUsed } =
-          await this.aiService.getAiCompletion(
-            systemPrompt,
-            userPrompt,
-            'local',
-          );
+        const authUser = this.aiCredentialsService
+          ? await this.supabaseService
+              .getClient()
+              .auth.getUser()
+              .catch(() => null)
+          : null;
+        const callerId = authUser?.data?.user?.id;
+        const policy =
+          this.aiCredentialsService && callerId
+            ? await this.aiCredentialsService.resolveExecutionPolicy(callerId)
+            : undefined;
+
+        const { responseText, providerUsed } = policy
+          ? await this.aiService.getAiCompletion(
+              systemPrompt,
+              userPrompt,
+              'local',
+              undefined,
+              undefined,
+              { policy },
+            )
+          : await this.aiService.getAiCompletion(
+              systemPrompt,
+              userPrompt,
+              'local',
+            );
 
         console.log(
           `Smart dashboard insights generated successfully via ${providerUsed}!`,

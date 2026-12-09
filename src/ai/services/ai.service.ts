@@ -10,6 +10,7 @@ import {
   normalizeProviderOrder,
   resolveProviderForModel,
 } from '../core/models';
+import type { AiCallerExecutionPolicy } from '../models/ai-credentials.dto';
 import {
   OllamaHostDiscoveryResult,
   OllamaProviderService,
@@ -38,6 +39,7 @@ export interface AiRoutingExecutionOptions {
   localOnly?: boolean;
   tierModels?: AiTierModelPreferences;
   strictProviderOrder?: boolean;
+  policy?: AiCallerExecutionPolicy;
 }
 
 @Injectable()
@@ -76,41 +78,102 @@ export class AiService {
     return null;
   }
 
+  private resolveProviderCredentialOptions(
+    provider: AiCloudOrLocalProvider,
+    policy?: AiCallerExecutionPolicy,
+  ): {
+    apiKeyOverride?: string | null;
+    allowServerDefault: boolean;
+    ollamaBaseUrlOverride?: string | null;
+  } {
+    if (!policy) {
+      return { allowServerDefault: true };
+    }
+    if (provider === 'openai') {
+      return {
+        apiKeyOverride: policy.openaiApiKey,
+        allowServerDefault: policy.allowServerManagedProviders,
+      };
+    }
+    if (provider === 'gemini') {
+      return {
+        apiKeyOverride: policy.geminiApiKey,
+        allowServerDefault: policy.allowServerManagedProviders,
+      };
+    }
+    return {
+      ollamaBaseUrlOverride: policy.personalOllamaHttpsUrl,
+      allowServerDefault: policy.allowServerManagedProviders,
+    };
+  }
+
   private async invokeSingleCompletion(
     provider: AiCloudOrLocalProvider,
     systemPrompt: string,
     userPrompt: string,
     model?: string,
+    policy?: AiCallerExecutionPolicy,
   ): Promise<AiCompletionResult> {
     const targetModel =
       model && model !== 'default'
         ? model
         : this.resolveDefaultModelForProvider(provider);
+    const credOpts = this.resolveProviderCredentialOptions(provider, policy);
 
     if (provider === 'openai') {
-      const responseText = await this.openaiProvider.getCompletion(
-        systemPrompt,
-        userPrompt,
-        model,
-      );
+      const responseText = policy
+        ? await this.openaiProvider.getCompletion(
+            systemPrompt,
+            userPrompt,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.openaiProvider.getCompletion(
+            systemPrompt,
+            userPrompt,
+            model,
+          );
       return { responseText, providerUsed: 'openai', modelUsed: targetModel };
     }
 
     if (provider === 'gemini') {
-      const responseText = await this.geminiProvider.getCompletion(
-        systemPrompt,
-        userPrompt,
-        model,
-      );
+      const responseText = policy
+        ? await this.geminiProvider.getCompletion(
+            systemPrompt,
+            userPrompt,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.geminiProvider.getCompletion(
+            systemPrompt,
+            userPrompt,
+            model,
+          );
       return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
     }
 
     if (typeof this.ollamaProvider.getCompletionWithMeta === 'function') {
-      const res = await this.ollamaProvider.getCompletionWithMeta(
-        systemPrompt,
-        userPrompt,
-        model,
-      );
+      const res = policy
+        ? await this.ollamaProvider.getCompletionWithMeta(
+            systemPrompt,
+            userPrompt,
+            model,
+            {
+              baseUrl: credOpts.ollamaBaseUrlOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.ollamaProvider.getCompletionWithMeta(
+            systemPrompt,
+            userPrompt,
+            model,
+          );
       return {
         responseText: res.text,
         providerUsed: 'ollama',
@@ -132,39 +195,74 @@ export class AiService {
     history: { role: string; content: string }[],
     message: string,
     model?: string,
+    policy?: AiCallerExecutionPolicy,
   ): Promise<AiCompletionResult> {
     const targetModel =
       model && model !== 'default'
         ? model
         : this.resolveDefaultModelForProvider(provider);
+    const credOpts = this.resolveProviderCredentialOptions(provider, policy);
 
     if (provider === 'openai') {
-      const responseText = await this.openaiProvider.getChatCompletion(
-        systemPrompt,
-        history,
-        message,
-        model,
-      );
+      const responseText = policy
+        ? await this.openaiProvider.getChatCompletion(
+            systemPrompt,
+            history,
+            message,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.openaiProvider.getChatCompletion(
+            systemPrompt,
+            history,
+            message,
+            model,
+          );
       return { responseText, providerUsed: 'openai', modelUsed: targetModel };
     }
 
     if (provider === 'gemini') {
-      const responseText = await this.geminiProvider.getChatCompletion(
-        systemPrompt,
-        history,
-        message,
-        model,
-      );
+      const responseText = policy
+        ? await this.geminiProvider.getChatCompletion(
+            systemPrompt,
+            history,
+            message,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.geminiProvider.getChatCompletion(
+            systemPrompt,
+            history,
+            message,
+            model,
+          );
       return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
     }
 
     if (typeof this.ollamaProvider.getChatCompletionWithMeta === 'function') {
-      const res = await this.ollamaProvider.getChatCompletionWithMeta(
-        systemPrompt,
-        history,
-        message,
-        model,
-      );
+      const res = policy
+        ? await this.ollamaProvider.getChatCompletionWithMeta(
+            systemPrompt,
+            history,
+            message,
+            model,
+            {
+              baseUrl: credOpts.ollamaBaseUrlOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.ollamaProvider.getChatCompletionWithMeta(
+            systemPrompt,
+            history,
+            message,
+            model,
+          );
       return {
         responseText: res.text,
         providerUsed: 'ollama',
@@ -188,45 +286,106 @@ export class AiService {
     imageBase64: string,
     mimeType: string,
     model?: string,
+    policy?: AiCallerExecutionPolicy,
   ): Promise<AiCompletionResult> {
     const targetModel =
       model && model !== 'default'
         ? model
         : this.resolveDefaultModelForProvider(provider);
+    const credOpts = this.resolveProviderCredentialOptions(provider, policy);
 
     if (provider === 'openai') {
-      const responseText = await this.openaiProvider.getVisionCompletion(
-        systemPrompt,
-        userPrompt,
-        imageBase64,
-        mimeType,
-        model,
-      );
+      const responseText = policy
+        ? await this.openaiProvider.getVisionCompletion(
+            systemPrompt,
+            userPrompt,
+            imageBase64,
+            mimeType,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.openaiProvider.getVisionCompletion(
+            systemPrompt,
+            userPrompt,
+            imageBase64,
+            mimeType,
+            model,
+          );
       return { responseText, providerUsed: 'openai', modelUsed: targetModel };
     }
 
     if (provider === 'gemini') {
-      const responseText = await this.geminiProvider.getVisionCompletion(
-        systemPrompt,
-        userPrompt,
-        imageBase64,
-        mimeType,
-        model,
-      );
+      const responseText = policy
+        ? await this.geminiProvider.getVisionCompletion(
+            systemPrompt,
+            userPrompt,
+            imageBase64,
+            mimeType,
+            model,
+            {
+              apiKeyOverride: credOpts.apiKeyOverride,
+              allowServerDefault: credOpts.allowServerDefault,
+            },
+          )
+        : await this.geminiProvider.getVisionCompletion(
+            systemPrompt,
+            userPrompt,
+            imageBase64,
+            mimeType,
+            model,
+          );
       return { responseText, providerUsed: 'gemini', modelUsed: targetModel };
     }
 
-    const res = await this.ollamaProvider.getVisionCompletionWithMeta(
-      systemPrompt,
-      userPrompt,
-      imageBase64,
-      model,
-    );
+    const res = policy
+      ? await this.ollamaProvider.getVisionCompletionWithMeta(
+          systemPrompt,
+          userPrompt,
+          imageBase64,
+          model,
+          {
+            baseUrl: credOpts.ollamaBaseUrlOverride,
+            allowServerDefault: credOpts.allowServerDefault,
+          },
+        )
+      : await this.ollamaProvider.getVisionCompletionWithMeta(
+          systemPrompt,
+          userPrompt,
+          imageBase64,
+          model,
+        );
     return {
       responseText: res.text,
       providerUsed: 'ollama',
       modelUsed: res.modelUsed,
     };
+  }
+
+  private assertDirectProviderPolicy(
+    provider: AiCloudOrLocalProvider,
+    policy?: AiCallerExecutionPolicy,
+  ): void {
+    if (!policy || policy.allowServerManagedProviders) {
+      return;
+    }
+    if (provider === 'openai' && !policy.openaiApiKey) {
+      throw new ServiceUnavailableException(
+        'Add your own OpenAI API key in Settings -> AI Keys & Access, or switch to free On-Device Phone AI.',
+      );
+    }
+    if (provider === 'gemini' && !policy.geminiApiKey) {
+      throw new ServiceUnavailableException(
+        'Add your own Google Gemini API key in Settings -> AI Keys & Access, or switch to free On-Device Phone AI.',
+      );
+    }
+    if (provider === 'ollama' && !policy.personalOllamaHttpsUrl) {
+      throw new ServiceUnavailableException(
+        'Add your own Personal Ollama URL in Settings -> AI Keys & Access, or switch to free On-Device Phone AI.',
+      );
+    }
   }
 
   /**
@@ -244,6 +403,7 @@ export class AiService {
     options?: AiRoutingExecutionOptions,
   ): Promise<AiCompletionResult> {
     const localOnly = Boolean(options?.localOnly);
+    const policy = options?.policy;
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
       if (localOnly && directProvider !== 'ollama') {
@@ -251,11 +411,13 @@ export class AiService {
           'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
         );
       }
+      this.assertDirectProviderPolicy(directProvider, policy);
       return this.invokeSingleCompletion(
         directProvider,
         systemPrompt,
         userPrompt,
         model || options?.tierModels?.[directProvider],
+        policy,
       );
     }
 
@@ -280,6 +442,7 @@ export class AiService {
             systemPrompt,
             userPrompt,
             options?.tierModels?.[provider],
+            policy,
           );
         } catch (err) {
           console.warn(
@@ -287,6 +450,12 @@ export class AiService {
             err instanceof Error ? err.message : err,
           );
         }
+      }
+
+      if (policy && !policy.allowServerManagedProviders) {
+        throw new ServiceUnavailableException(
+          'Add your own OpenAI or Gemini API key in Settings -> AI Keys & Access, connect your Personal Ollama URL, or use free On-Device Phone AI.',
+        );
       }
 
       if (localOnly) {
@@ -315,6 +484,7 @@ export class AiService {
     options?: AiRoutingExecutionOptions,
   ): Promise<AiCompletionResult> {
     const localOnly = Boolean(options?.localOnly);
+    const policy = options?.policy;
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
       if (localOnly && directProvider !== 'ollama') {
@@ -322,12 +492,14 @@ export class AiService {
           'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
         );
       }
+      this.assertDirectProviderPolicy(directProvider, policy);
       return this.invokeSingleChatCompletion(
         directProvider,
         systemPrompt,
         history,
         message,
         model || options?.tierModels?.[directProvider],
+        policy,
       );
     }
 
@@ -353,6 +525,7 @@ export class AiService {
             history,
             message,
             options?.tierModels?.[provider],
+            policy,
           );
         } catch (err) {
           console.warn(
@@ -360,6 +533,12 @@ export class AiService {
             err instanceof Error ? err.message : err,
           );
         }
+      }
+
+      if (policy && !policy.allowServerManagedProviders) {
+        throw new ServiceUnavailableException(
+          'Add your own OpenAI or Gemini API key in Settings -> AI Keys & Access, connect your Personal Ollama URL, or use free On-Device Phone AI.',
+        );
       }
 
       if (localOnly) {
@@ -390,6 +569,7 @@ export class AiService {
     options?: AiRoutingExecutionOptions,
   ): Promise<AiCompletionResult> {
     const localOnly = Boolean(options?.localOnly);
+    const policy = options?.policy;
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
       if (localOnly && directProvider !== 'ollama') {
@@ -397,6 +577,7 @@ export class AiService {
           'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
         );
       }
+      this.assertDirectProviderPolicy(directProvider, policy);
       return this.invokeSingleVisionCompletion(
         directProvider,
         systemPrompt,
@@ -404,6 +585,7 @@ export class AiService {
         imageBase64,
         mimeType,
         model || options?.tierModels?.[directProvider],
+        policy,
       );
     }
 
@@ -430,6 +612,7 @@ export class AiService {
             imageBase64,
             mimeType,
             options?.tierModels?.[provider],
+            policy,
           );
         } catch (err) {
           console.warn(
@@ -437,6 +620,12 @@ export class AiService {
             err instanceof Error ? err.message : err,
           );
         }
+      }
+
+      if (policy && !policy.allowServerManagedProviders) {
+        throw new ServiceUnavailableException(
+          'Add your own OpenAI or Gemini API key in Settings -> AI Keys & Access, connect your Personal Ollama URL, or use free On-Device Phone vision.',
+        );
       }
 
       if (localOnly) {
@@ -451,15 +640,23 @@ export class AiService {
     );
   }
 
-  async discoverAvailableModels(): Promise<AiModelsDiscoveryData> {
+  async discoverAvailableModels(
+    policy?: AiCallerExecutionPolicy,
+  ): Promise<AiModelsDiscoveryData> {
     const defaultProviderOrder = normalizeProviderOrder(
       undefined,
       process.env.AI_PROVIDER_ORDER,
     );
+    const allowOwnerManaged = !policy || policy.allowServerManagedProviders;
 
     const ollamaStatus: OllamaHostDiscoveryResult =
       typeof this.ollamaProvider.discoverStatus === 'function'
-        ? await this.ollamaProvider.discoverStatus()
+        ? policy
+          ? await this.ollamaProvider.discoverStatus({
+              baseUrl: policy.personalOllamaHttpsUrl,
+              allowServerDefault: allowOwnerManaged,
+            })
+          : await this.ollamaProvider.discoverStatus()
         : {
             reachable: false,
             activeHost: null,
@@ -467,21 +664,37 @@ export class AiService {
             installedModels: [],
           };
 
+    const sanitizedOllamaStatus: OllamaHostDiscoveryResult = allowOwnerManaged
+      ? ollamaStatus
+      : {
+          reachable: ollamaStatus.reachable,
+          activeHost: null,
+          hostsChecked: ollamaStatus.hostsChecked,
+          installedModels: ollamaStatus.installedModels,
+        };
+
+    const openAiConfigured = allowOwnerManaged
+      ? Boolean(policy?.openaiApiKey || process.env.OPENAI_API_KEY?.trim())
+      : Boolean(policy?.openaiApiKey);
+    const geminiConfigured = allowOwnerManaged
+      ? Boolean(policy?.geminiApiKey || process.env.GEMINI_API_KEY?.trim())
+      : Boolean(policy?.geminiApiKey);
+
     return {
       defaultProviderOrder,
       presets: AI_PROVIDER_ORDER_PRESETS,
       catalog: AI_MODEL_CATALOG,
       providers: {
         openai: {
-          configured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+          configured: openAiConfigured,
           defaultModel: this.resolveDefaultModelForProvider('openai'),
         },
         gemini: {
-          configured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+          configured: geminiConfigured,
           defaultModel: this.resolveDefaultModelForProvider('gemini'),
         },
         ollama: {
-          ...ollamaStatus,
+          ...sanitizedOllamaStatus,
           defaultModel: this.resolveDefaultModelForProvider('ollama'),
         },
       },
