@@ -23,8 +23,8 @@ const supabase = createClient(supabaseUrl, supabaseKey, {
 async function seed() {
   console.log('🚀 Starting Couples Database Seeding...');
 
-  const eduardoEmail = 'primary.member@example.com';
-  const monicaEmail = 'partner.member@example.com';
+  const eduardoEmail = 'primary-member@example.com';
+  const monicaEmail = 'partner-member@example.com';
 
   let eduardoId = '';
   let monicaId = '';

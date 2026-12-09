@@ -14,8 +14,8 @@ VALUES (
   'b39b1a84-98b9-41e6-884b-8f486d5d9433',
   'authenticated',
   'authenticated',
-  'primary.member@example.com',
-  extensions.crypt('Eduardo', extensions.gen_salt('bf')),
+  'primary-member@example.com',
+  extensions.crypt('DemoPass123!', extensions.gen_salt('bf')),
   now(),
   null,
   now(),
@@ -41,8 +41,8 @@ VALUES (
   'f5a87f85-7e40-4877-84a1-8fe804315c0e',
   'authenticated',
   'authenticated',
-  'partner.member@example.com',
-  extensions.crypt('Monica', extensions.gen_salt('bf')),
+  'partner-member@example.com',
+  extensions.crypt('DemoPass123!', extensions.gen_salt('bf')),
   now(),
   null,
   now(),
@@ -65,7 +65,7 @@ VALUES
     'b39b1a84-98b9-41e6-884b-8f486d5d9433',
     'b39b1a84-98b9-41e6-884b-8f486d5d9433',
     'b39b1a84-98b9-41e6-884b-8f486d5d9433',
-    '{"sub":"b39b1a84-98b9-41e6-884b-8f486d5d9433","email":"primary.member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
+    '{"sub":"b39b1a84-98b9-41e6-884b-8f486d5d9433","email":"primary-member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
     'email',
     now(),
     now(),
@@ -75,7 +75,7 @@ VALUES
     'f5a87f85-7e40-4877-84a1-8fe804315c0e',
     'f5a87f85-7e40-4877-84a1-8fe804315c0e',
     'f5a87f85-7e40-4877-84a1-8fe804315c0e',
-    '{"sub":"f5a87f85-7e40-4877-84a1-8fe804315c0e","email":"partner.member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
+    '{"sub":"f5a87f85-7e40-4877-84a1-8fe804315c0e","email":"partner-member@example.com","email_verified":true,"phone_verified":false}'::jsonb,
     'email',
     now(),
     now(),
@@ -107,8 +107,8 @@ ON CONFLICT (household_id, user_id) DO NOTHING;
 -- profile_shares bidirectional backfill
 INSERT INTO public.profile_shares (sharer_id, shared_with_user_id, shared_with_email, status)
 VALUES 
-  ('b39b1a84-98b9-41e6-884b-8f486d5d9433', 'f5a87f85-7e40-4877-84a1-8fe804315c0e', 'partner.member@example.com', 'accepted'),
-  ('f5a87f85-7e40-4877-84a1-8fe804315c0e', 'b39b1a84-98b9-41e6-884b-8f486d5d9433', 'primary.member@example.com', 'accepted')
+  ('b39b1a84-98b9-41e6-884b-8f486d5d9433', 'f5a87f85-7e40-4877-84a1-8fe804315c0e', 'partner-member@example.com', 'accepted'),
+  ('f5a87f85-7e40-4877-84a1-8fe804315c0e', 'b39b1a84-98b9-41e6-884b-8f486d5d9433', 'primary-member@example.com', 'accepted')
 ON CONFLICT DO NOTHING;
 
 -- 4. Seed Couples Financial Accounts (Personal and Joint)

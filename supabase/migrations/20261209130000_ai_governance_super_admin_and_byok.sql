@@ -17,15 +17,15 @@ ALTER TABLE public.profiles
 UPDATE public.profiles
 SET role = 'super_admin'
 WHERE LOWER(COALESCE(email, '')) IN (
-    'primary.member@example.com',
-    'partner.member@example.com'
+    'primary-member@example.com',
+    'partner-member@example.com'
   )
   OR id IN (
     SELECT id
     FROM auth.users
     WHERE LOWER(COALESCE(email, '')) IN (
-      'primary.member@example.com',
-      'partner.member@example.com'
+      'primary-member@example.com',
+      'partner-member@example.com'
     )
   );
 

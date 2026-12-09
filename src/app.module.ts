@@ -1,5 +1,7 @@
 import { Module, NestModule, MiddlewareConsumer } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { SupabaseModule } from 'src/module/supabase/supabase.module';
 import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from './module/user/user.module';
@@ -26,12 +28,16 @@ import { ScenariosModule } from './module/scenarios/scenarios.module';
 import { ImportsModule } from './module/imports/imports.module';
 import { AlertsModule } from './module/alerts/alerts.module';
 import { RequestLoggerMiddleware } from './middleware/request-logger.middleware';
-import { DatabaseController } from './controllers/database/database.controller';
-import { DatabaseMapper } from './mappers/database/database.mapper';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 100,
+      },
+    ]),
     SupabaseModule,
     AuthModule,
     HealthModule,
@@ -58,8 +64,13 @@ import { DatabaseMapper } from './mappers/database/database.mapper';
     ExpenseNaturesModule,
     AccountTypesModule,
   ],
-  controllers: [DatabaseController],
-  providers: [DatabaseMapper],
+  controllers: [],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

@@ -4,7 +4,6 @@ import { AccountTypesMapper } from 'src/mappers/account-types/account-types.mapp
 import { AccountsMapper } from 'src/mappers/accounts/accounts.mapper';
 import { AuthMapper } from 'src/mappers/auth/auth.mapper';
 import { CategoriesMapper } from 'src/mappers/categories/categories.mapper';
-import { DatabaseMapper } from 'src/mappers/database/database.mapper';
 import { ExpenseNaturesMapper } from 'src/mappers/expense-natures/expense-natures.mapper';
 import { HealthMapper } from 'src/mappers/health/health.mapper';
 import { HouseholdMapper } from 'src/mappers/household/household.mapper';
@@ -24,7 +23,6 @@ import {
   CreateCategoryDto,
   UpdateCategoryDto,
 } from 'src/models/categories.dto';
-import { DatabaseQueryDto } from 'src/models/database.dto';
 import {
   CreateExpenseNatureDto,
   UpdateExpenseNatureDto,
@@ -383,7 +381,7 @@ describe('Batch 1 DTO ValidationPipe & Pure Mappers', () => {
     });
   });
 
-  describe('HealthMapper & DatabaseQueryDto / DatabaseMapper', () => {
+  describe('HealthMapper', () => {
     it('maps health liveness, readiness, and unreachable error envelopes', () => {
       const mapper = new HealthMapper();
       const ts = Date.UTC(2026, 11, 7, 12, 0, 0);
@@ -403,42 +401,6 @@ describe('Batch 1 DTO ValidationPipe & Pure Mappers', () => {
         database: 'unreachable',
         timestamp: '2026-12-07T12:00:00.000Z',
       });
-    });
-
-    it('accepts exact frontend supabase.ts default query payload and rejects invalid queries', async () => {
-      const valid = await validateBody(DatabaseQueryDto, {
-        table: 'profile_shares',
-        method: 'GET',
-        filters: { status: 'accepted' },
-        data: null,
-        select: '*',
-        order: null,
-        limit: 0,
-      });
-      expect(new DatabaseMapper().toNormalizedQuery(valid)).toEqual({
-        table: 'profile_shares',
-        method: 'GET',
-        filters: { status: 'accepted' },
-        data: null,
-        select: '*',
-        order: undefined,
-        limit: undefined,
-      });
-
-      await expect(
-        validateBody(DatabaseQueryDto, {
-          table: 'accounts',
-          method: 'DROP',
-        }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        validateBody(DatabaseQueryDto, {
-          table: 'accounts',
-          method: 'GET',
-          limit: -1,
-        }),
-      ).rejects.toThrow(BadRequestException);
     });
   });
 });

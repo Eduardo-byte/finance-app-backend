@@ -133,8 +133,8 @@ async function main() {
     }
     if (!healthy) throw new Error(`Local NestJS server failed to start on ${BASE_URL}`);
 
-    eduardo = await signInUser(admin, authClient, 'primary.member@example.com');
-    monica = await signInUser(admin, authClient, 'partner.member@example.com');
+    eduardo = await signInUser(admin, authClient, 'primary-member@example.com');
+    monica = await signInUser(admin, authClient, 'partner-member@example.com');
 
     // =========================================================================
     // 1. Unauthenticated 401 Security Checks

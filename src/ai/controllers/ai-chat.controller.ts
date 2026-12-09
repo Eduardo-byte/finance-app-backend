@@ -1,4 +1,5 @@
 import { Controller, Get, Post, Body, Req, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { User } from '@supabase/supabase-js';
 import { Request } from 'express';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -37,6 +38,7 @@ export class AiChatController {
     return this.aiChatService.getAvailableModels(caller);
   }
 
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('chat')
   async processChat(
     @Body() body: AiChatRequestDto,
@@ -96,6 +98,7 @@ export class AiChatController {
     return this.aiChatService.interpretLocalResponse(body, caller);
   }
 
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('receipt/scan')
   async scanReceipt(
     @Body() body: ScanReceiptRequestDto,
@@ -107,6 +110,7 @@ export class AiChatController {
     return this.aiChatService.scanReceipt(body, caller);
   }
 
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('confirm-action')
   async confirmAction(
     @Body() body: ConfirmActionDraftDto,

@@ -1,10 +1,12 @@
 import { Controller, Get } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   DatabaseHealthResponse,
   HealthService,
   LivenessHealthResponse,
 } from 'src/services/health/health.service';
 
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}

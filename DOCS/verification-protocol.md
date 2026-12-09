@@ -14,8 +14,8 @@ No task, milestone, or Pull Request across **`finance-app-backend`** (NestJS 11 
 
 ### Canonical Verification Actors
 1. **Unauthenticated (`anon`)** — must receive `401 Unauthorized` on all protected backend routes and `0` rows on all RLS-protected tables.
-2. **Primary Household Member (Eduardo — `primary.member@example.com`)** — tests Personal & Household views, mutations, and own private records.
-3. **Linked Household Partner (Monica — `partner.member@example.com`)** — tests symmetrical Couple Ledger, shared budgets/accounts/categories, and strict RLS privacy (cannot read Eduardo's `scope = 'private'` transactions or edit/delete Eduardo's private records).
+2. **Primary Household Member (Eduardo — `primary-member@example.com`)** — tests Personal & Household views, mutations, and own private records.
+3. **Linked Household Partner (Monica — `partner-member@example.com`)** — tests symmetrical Couple Ledger, shared budgets/accounts/categories, and strict RLS privacy (cannot read Eduardo's `scope = 'private'` transactions or edit/delete Eduardo's private records).
 4. **Isolated Non-Household QA User (Temporary, Torn Down)** — created and cleanly deleted when verifying brand-new tables or RLS migrations for zero cross-household leakage (anti-BOLA).
 
 ---

@@ -419,19 +419,19 @@ ollama list
 
 ---
 
-## 2026-11-30 — Add Mac mini Wi-Fi (`10.10.10.48`) Ollama Profile to Backend `.env`
+## 2026-11-30 — Add Mac mini Wi-Fi (`192.168.1.50`) Ollama Profile to Backend `.env`
 
 ### What Was Changed
 
-- Added commented `# OLLAMA_URL=http://10.10.10.48:11434/api/generate` (`en1` Wi-Fi) alongside `en0` Ethernet (`192.168.1.50`) in `/Users/eduardobrito/Desktop/finance-app-backend/.env`, paired with updating `finance-app/.env` to `http://10.10.10.48:3000`.
+- Added commented `# OLLAMA_URL=http://192.168.1.50:11434/api/generate` (`en1` Wi-Fi) alongside `en0` Ethernet (`192.168.1.50`) in `/Users/eduardobrito/Desktop/finance-app-backend/.env`, paired with updating `finance-app/.env` to `http://192.168.1.50:3000`.
 
 ### Why It Was Changed
 
-- Mac mini Wi-Fi (`en1`) is on `10.10.10.48`, separate from Ethernet (`en0: 192.168.1.50`).
+- Mac mini Wi-Fi (`en1`) is on `192.168.1.50`, separate from Ethernet (`en0: 192.168.1.50`).
 
 ### How It Works
 
-- NestJS already listens on `0.0.0.0:3000`, so `http://10.10.10.48:3000` is immediately reachable from devices on the Wi-Fi subnet.
+- NestJS already listens on `0.0.0.0:3000`, so `http://192.168.1.50:3000` is immediately reachable from devices on the Wi-Fi subnet.
 
 ### Files Created
 
@@ -449,12 +449,12 @@ ollama list
 ### Tests Run
 
 ```bash
-curl -s -m 2 -w " HTTP %{http_code}\n" http://10.10.10.48:3000/
+curl -s -m 2 -w " HTTP %{http_code}\n" http://192.168.1.50:3000/
 ```
 
 ### Verification Result
 
-- Confirmed `Hello World! HTTP 200` on `10.10.10.48:3000`.
+- Confirmed `Hello World! HTTP 200` on `192.168.1.50:3000`.
 
 ### Frontend Impact
 
@@ -462,7 +462,7 @@ curl -s -m 2 -w " HTTP %{http_code}\n" http://10.10.10.48:3000/
 
 ### How to Test This in the Frontend
 
-1. Restart Expo (`REACT_NATIVE_PACKAGER_HOSTNAME=10.10.10.48 npx expo start -c`).
+1. Restart Expo (`REACT_NATIVE_PACKAGER_HOSTNAME=192.168.1.50 npx expo start -c`).
 2. Scan QR on phone, sign in on **Login**, and verify **Dashboard** loads live balances (`£3,000` / `£2,400` Safe-to-Spend).
 
 ### Notes / Limitations
@@ -3643,7 +3643,7 @@ npx tsc --noEmit && npm test && npm run lint
   - Added regression unit test in `test/unit/transactions-splits.spec.ts`.
 - **Reusable Authenticated Couples Demo Seeder (`test/scripts/seed-couples-demo.mjs`):**
   - Safely cleared old financial test rows in live Supabase Cloud (`your-supabase-project-ref`) while preserving Eduardo & Monica's auth accounts, profiles, linked household, `account_types`, and `expense_natures`.
-  - Populated complete, realistic UK Couples (`£` GBP) data via authenticated HTTP calls to our live NestJS server as **both Eduardo (`primary.member@example.com`) and Monica (`partner.member@example.com`)**: 7 UK accounts (HSBC, Chase, Marcus Emergency Fund, Barclaycard 0%, Lloyds Joint 50/50, Monzo Personal & ISA), 12 categories, 3 income sources, 14 Nov & Dec budgets (personal + shared), 1 active December holiday override plan, 5 recurring bills, 22 transactions (including agreed bills with `£0` debt, 50/50 reimbursable splits + £40 partial settlement leaving `£50.00` net, an internal transfer, a refund, and 2 private surprise gifts verifying the RLS shield), 3 debts (Barclaycard 0% promo expiring Feb 2027, Monzo Personal Loan finishing Jul 2027, Monica Virgin Money 0% card), 6 upcoming calendar planned events, 4 savings goals + contributions, 2 saved What-If scenarios, and live calm alert evaluations.
+  - Populated complete, realistic UK Couples (`£` GBP) data via authenticated HTTP calls to our live NestJS server as **both Eduardo (`primary-member@example.com`) and Monica (`partner-member@example.com`)**: 7 UK accounts (HSBC, Chase, Marcus Emergency Fund, Barclaycard 0%, Lloyds Joint 50/50, Monzo Personal & ISA), 12 categories, 3 income sources, 14 Nov & Dec budgets (personal + shared), 1 active December holiday override plan, 5 recurring bills, 22 transactions (including agreed bills with `£0` debt, 50/50 reimbursable splits + £40 partial settlement leaving `£50.00` net, an internal transfer, a refund, and 2 private surprise gifts verifying the RLS shield), 3 debts (Barclaycard 0% promo expiring Feb 2027, Monzo Personal Loan finishing Jul 2027, Monica Virgin Money 0% card), 6 upcoming calendar planned events, 4 savings goals + contributions, 2 saved What-If scenarios, and live calm alert evaluations.
 
 ### Verification Result
 
@@ -3657,11 +3657,11 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test This in the Frontend
 
 1. Restart/run your NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
-2. **As Eduardo (`primary.member@example.com`):**
+2. **As Eduardo (`primary-member@example.com`):**
    - Check **Dashboard**: see Safe to Spend (`£3,204.27`), Couple Ledger (`Monica owes you £50.00`), Payday countdown (`16 days`), and Recent Transactions.
    - Open **AI Assistant** and test rich live queries across every domain: `"What is my Safe to Spend today vs Household?"`, `"Show my active alerts"`, `"How much debt do I have and when does my 0% promo expire?"`, `"How many months does my emergency fund cover?"`, `"Show my December holiday budget affordability"`, and `"Run a 24-month forecast and tell me what happens in August 2027"`.
    - Open **Transactions** & **Money Hub**: inspect your HSBC/Chase/Marcus/Lloyds Joint accounts, budgets, bills, savings goals, and verify you see `"Secret Anniversary Gift for Monica"` (`Private`) and do **not** see Monica's `"Secret Birthday Surprise for Eduardo"`.
-3. **As Monica (`partner.member@example.com`):**
+3. **As Monica (`partner-member@example.com`):**
    - Sign in on a second device/session and verify her Personal Safe to Spend (`£1,205.50`), symmetrical Couple Ledger (`You owe Eduardo £50.00`), her Monzo Personal & ISA accounts + shared Lloyds Joint, and that she sees her `"Secret Birthday Surprise for Eduardo"` while Eduardo's private gift is completely hidden by RLS.
 
 
@@ -3677,7 +3677,7 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test This in the Frontend (Human User Guide)
 
 1. Run the NestJS backend (`npm run start:dev`) and reload the **Cadence** app (`r` in Metro).
-2. Sign in as **Eduardo** (`primary.member@example.com`):
+2. Sign in as **Eduardo** (`primary-member@example.com`):
    - Verify the **Personal ⇄ Household** switcher updates `Safe to Spend Today` (`£3,204.27` → `£4,118.27`) and tap **"How this is calculated"** to inspect all 11 breakdown rows.
    - Check **Calm Notices** (8 active notices), dismiss one with `X`, and pull-to-refresh to verify persistence in Supabase.
    - Check **Financial Resilience** (`£3,558.00` Active Debt, `6.0 mo` Emergency Fund, Barclaycard 0% Promo Expiry), **Joint Account Top-Up** (`£1,345.00` joint balance), and tap **Settle Up** on the **Couple Ledger** card (`Monica owes you £50.00`) to confirm live settlement recording via `POST /settlements`.
@@ -3696,7 +3696,7 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test This in the Frontend (Human User Guide)
 
 1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
-2. Open **Settings** as **Eduardo** (`primary.member@example.com`):
+2. Open **Settings** as **Eduardo** (`primary-member@example.com`):
    - Confirm the header cleanly reads `"Settings"` with no emojis.
    - Update and save **Payday & Reporting Cycle** (`Payday Day`, `Minimum Safe Buffer`, `Weekend & UK Bank Holiday Shift`, `Reporting Cycle Mode`) and return to **Dashboard** to verify live recalculation.
    - Adjust **Calm Alert Preferences** (`90/60/30/7`-day promo chips, bill reminder days, low balance threshold, and 4 toggles), save, and pull-to-refresh to verify cloud persistence.
@@ -3735,7 +3735,7 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test This in the Frontend (Human User Guide)
 
 1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
-2. Open **Money Hub → Budgets** as **Eduardo** (`primary.member@example.com`):
+2. Open **Money Hub → Budgets** as **Eduardo** (`primary-member@example.com`):
    - Step between **December 2026** and **November 2026** using `<` / `>`, confirm clear `Dec 2026` / `Nov 2026` badges, filter `All | Personal | Shared`, check the **Unified Allocation** progress card, and create/edit a budget with `Shared Household` & `Fixed / Variable`.
    - Switch to **Holiday Plans (1)**, expand **"How this is calculated"** on `December Festive & Family Break`, and create/edit a plan using quick presets (`Airport Parking`, `Car Rental`, `Groceries (away)`, etc.) while verifying standard monthly budgets stay completely unchanged.
 
@@ -3752,7 +3752,7 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test This in the Frontend (Human User Guide)
 
 1. Run the NestJS backend (`npm run start:dev`) and reload **Cadence** (`r` in Metro).
-2. Open **Money Hub → Savings** as **Eduardo** (`primary.member@example.com`):
+2. Open **Money Hub → Savings** as **Eduardo** (`primary-member@example.com`):
    - Verify **Emergency Fund Coverage (`6.0 mo` Personal / `9.4 mo` Household)**, **Protected / Allocated / Unallocated** totals, and **Month Net (`+£150.00`)**.
    - Test **Contribute** and **Withdraw** modals (including Withdrawal Reason selector & optional account transfer), expand **Recent Transfers** via the History icon, and edit any goal's type, priority, or monthly target.
 
@@ -3790,7 +3790,7 @@ npx tsc --noEmit && npm test && npm run lint
    - Open `finance-app-backend/docs/ED-docs/cadence-prd/tests/README.md` to browse all 10 backend phase reports, copy-pasteable `curl-commands.md` files, and raw live JSON captures.
    - To re-run any backend phase live yourself against Supabase Cloud without leaving any test data behind, run `npm run build` then e.g. `node docs/ED-docs/cadence-prd/tests/phase-10/run-phase-10-live-verification.mjs` and confirm `Failed: 0` and `"status":"CLEANED"`.
 2. **Walk Through the Live App on Your Phone or Android Emulator (`Pixel_10_Pro`):**
-   - Start the local backend (`npm run start:dev`) and Expo (`npx expo start`), open **Cadence** as **Eduardo** (`primary.member@example.com`), and walk through all 5 bottom tabs:
+   - Start the local backend (`npm run start:dev`) and Expo (`npx expo start`), open **Cadence** as **Eduardo** (`primary-member@example.com`), and walk through all 5 bottom tabs:
      - **Dashboard:** Check Personal (`£3,204.27`) vs Household (`£4,118.27`) Safe to Spend, tap **How this is calculated** to inspect every penny line, check **Calm Notices (8 active)**, **Couple Ledger (`Monica owes you £50.00`)**, **Joint Account Top-Up (`Covered — £1,345.00`)**, and toggle the header Moon icon to verify **Dark Mode** and **Light Mode**.
      - **Settings (top-right gear):** Confirm **AI Provider Priority** (`OpenAI Cloud`, `Google Gemini`, `Local Ollama`), **Payday (`25`, buffer `£250`, `Payday to Payday`, `Previous working day`)**, **Calm Alert Preferences (`90/60/30/7` days)**, and **Linked Partner Account (`Monica`)** load directly from Supabase Cloud.
      - **AI Assistant & Dashboard Sparkles Modal:** Confirm `Auto (My Order)` and active GA model buttons (`GPT-5.4 Nano`, `GPT-5.4 Mini`, etc.) match in both places with GBP calm copy and zero retired models.
@@ -3809,7 +3809,7 @@ npx tsc --noEmit && npm test && npm run lint
 
 ### How to Test the Changes on the Frontend as a Software User and Human
 
-1. Run `finance-app-backend` (`npm run start:dev`) and open **Cadence → Money Hub → Calendar** as **Eduardo** (`primary.member@example.com`).
+1. Run `finance-app-backend` (`npm run start:dev`) and open **Cadence → Money Hub → Calendar** as **Eduardo** (`primary-member@example.com`).
 2. Switch across **Month**, **Week**, and **Timeline** views, toggle **Personal ⇄ Household**, tap **+ Planned Event** to verify validation and non-balance-mutating calendar projections, and open **Bills (4)** and **Income (2)** to inspect recurring commitments and expected salary schedules.
 
 
@@ -4163,3 +4163,25 @@ npx tsc --noEmit && npm test && npm run lint
 1. In your **Render** dashboard for `finance-app-backend`, verify `AI_CREDENTIALS_ENCRYPTION_KEY` is added to Environment Variables (using the 64-hex value from your local `.env`), and wait for `main` auto-deploy to finish (`GET https://your-backend.onrender.com/health` → `200 OK`).
 2. Install the new **`Cadence v1.1.0`** preview APK on your Pixel 11 and Monica's Pixel 9a (or load the updated `preview` bundle in Expo Go).
 3. Open **Settings** and scroll to the footer: confirm it reads **`Cadence v1.1.0`**, confirm **`Super Admin · Managed AI Included`** appears under **AI Keys & Access**, and verify **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, and **Analytics** all load live GBP data smoothly.
+
+
+---
+
+## 2026-12-09 — Production Security Hardening & Public Portfolio Readiness
+
+### What Was Changed
+- **HTTP Security & Rate Limiting:** Installed `helmet` and `@nestjs/throttler`, enabled `helmet()` + mobile-first CORS (always allowing native mobile/health requests without an `Origin` header while blocking unauthorized browser origins) + global `AllExceptionsFilter` (`src/common/all-exceptions.filter.ts`) sanitizing unexpected `500` responses.
+- **Brute-Force & AI Cost Protection:** Registered global `ThrottlerGuard` (`100 req/min`), applied strict per-route limits on `/auth/login` (`10/min`), `/auth/signup` (`5/min`), `/auth/refresh` (`20/min`), and `/ai/chat`, `/ai/receipt/scan`, `/ai/confirm-action` (`20/min`), and marked `/health` + `/health/db` with `@SkipThrottle()`.
+- **Fail-Closed RLS & Signup Lock:** Added `ALLOW_PUBLIC_SIGNUP=false` lock in `AuthService.signUp()` (403 Forbidden), added `assertSafeRlsSupabaseConfig` in `SupabaseService` rejecting `sb_secret_*` keys and `service_role` JWTs, deleted legacy `POST /db/query` (`DatabaseController`, `DatabaseMapper`, `database.dto.ts`), pinned `@supabase/supabase-js` to `^2.108.1`, and added `SECURITY.md` + `test/unit/security-hardening.spec.ts`.
+- **Public Portfolio Privacy Scrub:** Replaced personal emails, live Supabase/Render identifiers, real LAN IPs, and weak local seed passwords across tracked docs, scripts, seeds, and test fixtures with clean anonymized placeholders (reading optional `VERIFY_PRIMARY_EMAIL`/`VERIFY_PARTNER_EMAIL` from local `.env`).
+
+### Tests & Verification Results
+- `npm run lint`: **`0` errors, `0` warnings** · `npm run build`: **`0` errors**
+- `npm test && TZ=Europe/London npm test`: **`45/45` suites, `331/331` tests passed**
+- Live HTTP security check (`PORT=3979`): `GET /health` `200` (`x-content-type-options: nosniff`, `x-frame-options: SAMEORIGIN`), `POST /db/query` `404`, `ALLOW_PUBLIC_SIGNUP=false` `POST /auth/signup` `403`, unauthorized browser `Origin` blocked (`access-control-allow-origin: null`).
+- Tracked-file privacy regex scan: **`0` personal email/live-infra matches**.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+1. Push `develop` and `main` so Render redeploys the hardened API (verify `AI_CREDENTIALS_ENCRYPTION_KEY` is set in Render; optionally set `ALLOW_PUBLIC_SIGNUP=false` if locking your personal server).
+2. Open Cadence on your Android phone (installed `v1.1.0` APK or Expo Go), sign in normally, verify **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, and **Analytics** all load smoothly (confirming mobile-first CORS and global rate limits never block normal phone usage).
+3. Open **Settings → Security** and confirm **Change Password** continues working through `POST /auth/update-password`.

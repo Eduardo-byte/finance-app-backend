@@ -4,6 +4,7 @@ import {
   Optional,
   UnauthorizedException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseService } from 'src/db/supabase.service';
@@ -18,6 +19,12 @@ export class AuthService {
   ) {}
 
   async signUp(email: string, password: string) {
+    if (process.env.ALLOW_PUBLIC_SIGNUP?.trim().toLowerCase() === 'false') {
+      throw new ForbiddenException(
+        'Public signups are disabled on this instance.',
+      );
+    }
+
     const { data, error } = await this.supabaseClient.auth.signUp({
       email,
       password,

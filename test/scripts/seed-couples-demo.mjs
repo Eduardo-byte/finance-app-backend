@@ -23,8 +23,8 @@ loadEnv();
 
 const PORT = process.env.SEED_PORT || '3968';
 const BASE = `http://127.0.0.1:${PORT}`;
-const EDUARDO_EMAIL = 'primary.member@example.com';
-const MONICA_EMAIL = 'partner.member@example.com';
+const EDUARDO_EMAIL = 'primary-member@example.com';
+const MONICA_EMAIL = 'partner-member@example.com';
 
 const admin = createClient(
   process.env.SUPABASE_URL,

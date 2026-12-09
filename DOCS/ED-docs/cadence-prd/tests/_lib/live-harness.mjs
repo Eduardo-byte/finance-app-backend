@@ -95,8 +95,17 @@ export async function createLiveContext(phaseName, outputJsonPath) {
     throw new Error(`Local NestJS server failed to start on ${baseUrl}`);
   }
 
-  const eduardo = await signInUser(admin, authClient, 'primary.member@example.com');
-  const monica = await signInUser(admin, authClient, 'partner.member@example.com');
+  const primaryEmail =
+    process.env.VERIFY_PRIMARY_EMAIL ||
+    env.VERIFY_PRIMARY_EMAIL ||
+    'primary-member@example.com';
+  const partnerEmail =
+    process.env.VERIFY_PARTNER_EMAIL ||
+    env.VERIFY_PARTNER_EMAIL ||
+    'partner-member@example.com';
+
+  const eduardo = await signInUser(admin, authClient, primaryEmail);
+  const monica = await signInUser(admin, authClient, partnerEmail);
 
   const results = [];
 
