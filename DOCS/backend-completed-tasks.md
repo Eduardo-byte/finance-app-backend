@@ -4015,3 +4015,27 @@ npx tsc --noEmit && npm test && npm run lint
 1. Ensure your NestJS backend is running and open Cadence in **Expo Go SDK 55** on your Android phone or emulator.
 2. Navigate through **Dashboard**, **AI Assistant**, **Settings**, and **Light ⇄ Dark Mode** to confirm the app boots and communicates normally with the backend with zero Expo Go native-module errors.
 3. Once **Milestone 13.2** adds the **Settings → On-Device AI & Model Downloader** UI and you install an Android build (`eas build --platform android --profile preview`), your Pixel 11 and Monica's Pixel 9a will detect local RAM, AICore status, and run `.litertlm` models directly on-device.
+
+
+---
+
+## 2026-12-09 — Part D, Phase 13, Milestone 13.2: 4-Provider AI Settings (`Phone` vs `Mac`), Local Only & Per-Tier Model Overrides
+
+### What Was Changed
+
+- **Supabase Migration (`supabase/migrations/20261209110000_on_device_ai_provider_settings.sql` — pushed to `your-supabase-project-ref`):**
+  - Upgraded `public.profiles.ai_provider_order` from 3 to 4 providers (`on_device`, `ollama`, `openai`, `gemini`), backfilling existing user rows cleanly without disrupting each user's current top provider.
+  - Added `ai_local_only BOOLEAN NOT NULL DEFAULT false` and `ai_tier_models JSONB NOT NULL DEFAULT '{}'::jsonb` with strict check constraints while preserving existing `auth.uid() = id` RLS isolation between household partners.
+- **NestJS Domain Updates (`src/ai/core/models.ts`, `src/models/user.dto.ts`, `src/repositories/user/user.repository.ts`, `src/mappers/user/user.mapper.ts`, `src/services/user/user.service.ts`, `src/ai/models/ai-chat.dto.ts`, `src/ai/services/ai.service.ts`, `src/ai/services/ai-chat.service.ts`):**
+  - Added 4-provider presets (`phone_first`, `mac_first`, `openai_first`, `gemini_first`), `extractServerExecutableProviders` (skipping phone-only `on_device` on server execution and blocking paid `openai`/`gemini` when `ai_local_only` is enabled), and `sanitizeAiTierModels` (validating tier keys & custom model overrides up to 120 chars).
+  - Updated `AiChatRequestDto` to accept 4-provider `providerOrder` arrays and wired `AiChatService` + `AiService` to honor saved `ai_local_only` and `ai_tier_models` in Auto mode.
+- **Tests & Live Proof-of-Work Evidence:**
+  - Updated `test/unit/ai-routing-fallback.spec.ts` and `test/unit/user.controller.spec.ts` (`41/41` suites, `304/304` tests PASS in UTC & `TZ=Europe/London`, ESLint `0/0`, `nest build` clean).
+  - Committed repeatable live HTTP & cross-partner RLS verification under `DOCS/ED-docs/cadence-prd/tests/milestone-13-2/` (`13/13` PASS, Monica cross-update blocked `0` rows, `anon` blocked `0` rows, `TEARDOWN_PROOF: {"status":"CLEANED","eduardoProfileRestored":true,"leftoverQaRows":0}`).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Ensure your NestJS backend is running and open Cadence → **Settings** on your phone or Android emulator.
+2. In **AI Provider Priority**, switch presets (**Phone First**, **Mac First**, **OpenAI First**, **Gemini First**), toggle **Local Only — Never Call Paid Cloud**, and expand **Preferred model** under any tier to save a preset or custom model name — pull down to refresh Settings to confirm every change persisted to Supabase `public.profiles`.
+3. Sign in on your partner's phone (Monica's Pixel 9a) and confirm her provider order, Local Only switch, and per-tier model overrides stay completely separate from yours.
+4. Scroll to **On-Device Phone AI Models** to verify your detected RAM/AICore badges, **Download in App** / **Open Model Page** / **Import Downloaded `.litertlm` File**, and the **Step-by-step setup guide** in both Light and Dark Mode.

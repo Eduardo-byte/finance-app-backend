@@ -1,10 +1,10 @@
-# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–11.1B)
+# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–13.2)
 
-- **Updated:** 2026-12-08
-- **Branch:** `feat/11.1b-local-ollama-reliability (branched off develop)`
-- **Completed PRD Scope Covered:** **44 / 44 completed milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B`)
-- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **41/41 suites (301/301 tests)** in both UTC & `TZ=Europe/London`
-- **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`170/170` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
+- **Updated:** 2026-12-09
+- **Branch:** `feat/13.2-on-device-ai-settings-downloader (branched off develop)`
+- **Completed PRD Scope Covered:** **46 / 46 completed backend-verified milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B` + `Milestone 13.2`)
+- **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **41/41 suites (304/304 tests)** in both UTC & `TZ=Europe/London`
+- **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`183/183` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
 
 ---
 
@@ -23,6 +23,7 @@
 | **phase-9b** | Milestones 9B.1–9B.5 | `9/9` PASS | `CLEANED` | [Evidence](./phase-9b/phase-9b-evidence.md) · [Runner](./phase-9b/run-phase-9b-live-verification.mjs) · [cURL](./phase-9b/curl-commands.md) · [JSON](./phase-9b/phase-9b-live-verification-output.json) |
 | **phase-10** | Milestones 10.1–10.5 | `38/38` PASS | `CLEANED` | [Evidence](./phase-10/phase-10-evidence.md) · [Runner](./phase-10/run-phase-10-live-verification.mjs) · [cURL](./phase-10/curl-commands.md) · [JSON](./phase-10/phase-10-live-verification-output.json) |
 | **milestone-11-1b** | Milestone 11.1B (Local Ollama Reliability, MLX/num_ctx, Honest 503 & 120s Timeout) | `10/10` PASS | `CLEANED` | [Evidence](./milestone-11-1b/milestone-11-1b-evidence.md) · [Runner](./milestone-11-1b/run-milestone-11-1b-live-verification.mjs) · [cURL](./milestone-11-1b/curl-commands.md) · [JSON](./milestone-11-1b/milestone-11-1b-live-verification-output.json) |
+| **milestone-13-2** | Milestone 13.2 (4-Provider AI Order `on_device` vs `ollama`, `ai_local_only`, `ai_tier_models` JSONB & Cross-Partner RLS Isolation) | `13/13` PASS | `CLEANED` | [Evidence](./milestone-13-2/milestone-13-2-evidence.md) · [Runner](./milestone-13-2/run-milestone-13-2-live-verification.mjs) · [cURL](./milestone-13-2/curl-commands.md) · [JSON](./milestone-13-2/milestone-13-2-live-verification-output.json) |
 
 ---
 

@@ -1,0 +1,132 @@
+{
+  "phase": "milestone-13-2",
+  "executedAt": "2026-12-09T10:46:49.458Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 13,
+  "passed": 13,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "eduardoProfileRestored": true,
+    "leftoverQaRows": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "13.2 Security",
+      "name": "Unauthenticated GET /user/profile",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "13.2 Security",
+      "name": "Unauthenticated PUT /user/profile",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "13.2 Security",
+      "name": "Unauthenticated GET /ai/models",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "13.2 Discovery",
+      "name": "GET /ai/models exposes 4-provider order & 4 presets (Phone First, Mac First, OpenAI First, Gemini First)",
+      "expected": "200 + default=[\"openai\",\"gemini\",\"ollama\",\"on_device\"] + presets=[\"phone_first\",\"mac_first\",\"openai_first\",\"gemini_first\"]",
+      "actual": "HTTP 200 default=[\"openai\",\"gemini\",\"ollama\",\"on_device\"] presets=[\"phone_first\",\"mac_first\",\"openai_first\",\"gemini_first\"]",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "13.2 Cloud Persistence",
+      "name": "PUT/GET /user/profile persists Phone First, ai_local_only=true & all 4 ai_tier_models in Supabase",
+      "expected": "200/200 + exact 4-tier order, localOnly=true & 4 tier models",
+      "actual": "HTTP 200/200 order=[\"on_device\",\"ollama\",\"openai\",\"gemini\"] localOnly=true models={\"gemini\":\"gemini-4-neon\",\"ollama\":\"gemma4:12b\",\"openai\":\"gpt-5.4-pro\",\"on_device\":\"gemma-4-e4b\"}",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "13.2 Custom Tier Models",
+      "name": "PUT/GET /user/profile saves Mac First, custom model override & clears omitted/null tiers",
+      "expected": "200/200 + order=[ollama,on_device,openai,gemini] + models={ollama:\"qwen3:8b-custom\"}",
+      "actual": "HTTP 200/200 order=[\"ollama\",\"on_device\",\"openai\",\"gemini\"] models={\"ollama\":\"qwen3:8b-custom\"}",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "13.2 Negative Validation",
+      "name": "Rejects unknown AI provider (\"anthropic\")",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "13.2 Negative Validation",
+      "name": "Rejects unknown tier key in ai_tier_models",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "13.2 Negative Validation",
+      "name": "Rejects oversized custom model name (>120 chars)",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "13.2 Negative Validation",
+      "name": "Rejects non-boolean ai_local_only",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "13.2 Partner Independence",
+      "name": "Eduardo's AI settings changes never alter Monica's profile",
+      "expected": "Monica profile identical before & after",
+      "actual": "HTTP 200 monicaOrder=[\"openai\",\"gemini\",\"ollama\",\"on_device\"]",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "13.2 Anti-BOLA RLS",
+      "name": "Monica cannot mutate Eduardo's public.profiles AI preferences via PostgREST",
+      "expected": "0 rows mutated & Eduardo ai_local_only remains false",
+      "actual": "rows=0, eduardoLocalOnly=false",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 13,
+      "category": "13.2 Anon RLS",
+      "name": "Unauthenticated anon PostgREST read on public.profiles returns 0 rows",
+      "expected": "0 rows",
+      "actual": "rows=0",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

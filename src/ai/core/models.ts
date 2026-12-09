@@ -1,6 +1,10 @@
 export type AiCloudOrLocalProvider = 'openai' | 'gemini' | 'ollama';
 
-export type AiSelectableProvider = AiCloudOrLocalProvider | 'auto' | 'local';
+export type AiProviderTier = 'on_device' | AiCloudOrLocalProvider;
+
+export type AiTierModelPreferences = Partial<Record<AiProviderTier, string>>;
+
+export type AiSelectableProvider = AiProviderTier | 'auto' | 'local';
 
 export const VALID_AI_FALLBACK_PROVIDERS: readonly AiCloudOrLocalProvider[] = [
   'openai',
@@ -8,37 +12,51 @@ export const VALID_AI_FALLBACK_PROVIDERS: readonly AiCloudOrLocalProvider[] = [
   'ollama',
 ] as const;
 
-export const DEFAULT_AI_PROVIDER_ORDER: readonly AiCloudOrLocalProvider[] = [
+export const VALID_AI_PROVIDER_TIERS: readonly AiProviderTier[] = [
+  'on_device',
+  'ollama',
+  'openai',
+  'gemini',
+] as const;
+
+export const DEFAULT_AI_PROVIDER_ORDER: readonly AiProviderTier[] = [
   'openai',
   'gemini',
   'ollama',
+  'on_device',
 ] as const;
 
 export interface AiProviderOrderPreset {
-  id: 'openai_first' | 'local_first' | 'gemini_first';
+  id: 'phone_first' | 'mac_first' | 'openai_first' | 'gemini_first';
   label: string;
   description: string;
-  order: AiCloudOrLocalProvider[];
+  order: AiProviderTier[];
 }
 
 export const AI_PROVIDER_ORDER_PRESETS: readonly AiProviderOrderPreset[] = [
   {
-    id: 'openai_first',
-    label: 'OpenAI First',
-    description: 'OpenAI -> Gemini -> Local Ollama',
-    order: ['openai', 'gemini', 'ollama'],
+    id: 'phone_first',
+    label: 'Phone First',
+    description: 'Phone -> Mac -> OpenAI -> Gemini',
+    order: ['on_device', 'ollama', 'openai', 'gemini'],
   },
   {
-    id: 'local_first',
-    label: 'Local First (Mac On)',
-    description: 'Local Ollama -> OpenAI -> Gemini',
-    order: ['ollama', 'openai', 'gemini'],
+    id: 'mac_first',
+    label: 'Mac First',
+    description: 'Mac -> Phone -> OpenAI -> Gemini',
+    order: ['ollama', 'on_device', 'openai', 'gemini'],
+  },
+  {
+    id: 'openai_first',
+    label: 'OpenAI First',
+    description: 'OpenAI -> Gemini -> Mac -> Phone',
+    order: ['openai', 'gemini', 'ollama', 'on_device'],
   },
   {
     id: 'gemini_first',
     label: 'Gemini First',
-    description: 'Gemini -> OpenAI -> Local Ollama',
-    order: ['gemini', 'openai', 'ollama'],
+    description: 'Gemini -> OpenAI -> Mac -> Phone',
+    order: ['gemini', 'openai', 'ollama', 'on_device'],
   },
 ] as const;
 
@@ -209,30 +227,39 @@ function isFallbackProvider(value: string): value is AiCloudOrLocalProvider {
   return value === 'openai' || value === 'gemini' || value === 'ollama';
 }
 
+export function isAiProviderTier(value: string): value is AiProviderTier {
+  return value === 'on_device' || isFallbackProvider(value);
+}
+
 /**
  * Normalizes a requested or env-configured provider priority order into a
- * deduplicated 3-provider fallback chain, always appending omitted providers
- * in DEFAULT_AI_PROVIDER_ORDER ('openai' -> 'gemini' -> 'ollama') order.
+ * deduplicated 4-provider fallback chain, always appending omitted providers
+ * in DEFAULT_AI_PROVIDER_ORDER ('openai' -> 'gemini' -> 'ollama' -> 'on_device').
  */
 export function normalizeProviderOrder(
   requestedOrder?: readonly string[] | string | null,
   envOrderRaw?: string,
-): AiCloudOrLocalProvider[] {
+): AiProviderTier[] {
   const parseSource = (
     src?: readonly string[] | string | null,
-  ): AiCloudOrLocalProvider[] => {
+  ): AiProviderTier[] => {
     if (!src) return [];
     const tokens = Array.isArray(src)
       ? src
       : typeof src === 'string'
         ? src.split(',')
         : [];
-    const normalized: AiCloudOrLocalProvider[] = [];
+    const normalized: AiProviderTier[] = [];
     for (const raw of tokens) {
       if (typeof raw !== 'string') continue;
       const cleaned = raw.trim().toLowerCase();
-      const mapped = cleaned === 'local' ? 'ollama' : cleaned;
-      if (isFallbackProvider(mapped) && !normalized.includes(mapped)) {
+      const mapped =
+        cleaned === 'local'
+          ? 'ollama'
+          : cleaned === 'phone'
+            ? 'on_device'
+            : cleaned;
+      if (isAiProviderTier(mapped) && !normalized.includes(mapped)) {
         normalized.push(mapped);
       }
     }
@@ -250,6 +277,49 @@ export function normalizeProviderOrder(
   }
 
   return result;
+}
+
+/**
+ * Filters a 4-tier priority list down to providers the NestJS server can execute
+ * directly (skipping phone-only 'on_device', and skipping paid cloud providers
+ * when the user has enabled "Local Only — Never Call Paid Cloud").
+ */
+export function extractServerExecutableProviders(
+  requestedOrder?: readonly string[] | string | null,
+  envOrderRaw?: string,
+  localOnly = false,
+): AiCloudOrLocalProvider[] {
+  const fullOrder = normalizeProviderOrder(requestedOrder, envOrderRaw);
+  const serverProviders = fullOrder.filter(isFallbackProvider);
+  if (localOnly) {
+    return serverProviders.filter((provider) => provider === 'ollama');
+  }
+  return serverProviders;
+}
+
+export function sanitizeAiTierModels(raw: unknown): AiTierModelPreferences {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+
+  const sanitized: AiTierModelPreferences = {};
+  for (const [rawKey, rawValue] of Object.entries(
+    raw as Record<string, unknown>,
+  )) {
+    const key = rawKey.trim().toLowerCase();
+    if (!isAiProviderTier(key)) {
+      continue;
+    }
+    if (typeof rawValue !== 'string') {
+      continue;
+    }
+    const trimmed = rawValue.trim();
+    if (trimmed.length > 0 && trimmed.length <= 120) {
+      sanitized[key] = trimmed;
+    }
+  }
+
+  return sanitized;
 }
 
 /**

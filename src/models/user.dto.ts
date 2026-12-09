@@ -5,11 +5,13 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
   Min,
 } from 'class-validator';
+import type { AiTierModelPreferences } from 'src/ai/core/models';
 
 export const PAYDAY_WEEKEND_ADJUSTMENTS = [
   'none',
@@ -85,6 +87,17 @@ export class UpdateUserProfileDto {
   selected_ai_model_id?: string;
 
   @IsOptional()
+  @IsBoolean({ message: 'ai_local_only must be a boolean.' })
+  ai_local_only?: boolean;
+
+  @IsOptional()
+  @IsObject({
+    message:
+      'ai_tier_models must be an object mapping provider tiers to model names.',
+  })
+  ai_tier_models?: Record<string, string | null>;
+
+  @IsOptional()
   @IsIn(THEME_MODES, {
     message: 'Invalid theme_mode. Expected light or dark.',
   })
@@ -102,6 +115,8 @@ export interface UserProfileResponseDto {
   reporting_cycle_mode?: string | null;
   show_ai_insights?: boolean;
   ai_provider_order?: string[];
+  ai_local_only?: boolean;
+  ai_tier_models?: AiTierModelPreferences;
   selected_ai_model_id?: string;
   theme_mode?: ThemeMode;
   created_at?: string;

@@ -8,6 +8,7 @@ import {
   AiConfirmedActionReceipt,
 } from '../core/types';
 import { stripGhostConfirmText } from '../core/draft-builder';
+import { sanitizeAiTierModels } from '../core/models';
 import { buildSystemPrompt } from '../core/prompts';
 import {
   AiChatMapper,
@@ -87,8 +88,8 @@ export class AiChatService {
       }
     }
 
-    const rawProfileOrder =
-      fetchedState.household?.data?.profile?.ai_provider_order;
+    const profileRecord = fetchedState.household?.data?.profile;
+    const rawProfileOrder = profileRecord?.ai_provider_order;
     const savedProfileOrder: string[] | undefined = Array.isArray(
       rawProfileOrder,
     )
@@ -100,6 +101,8 @@ export class AiChatService {
       providerOrder && providerOrder.length > 0
         ? providerOrder
         : savedProfileOrder;
+    const localOnly = profileRecord?.ai_local_only === true;
+    const tierModels = sanitizeAiTierModels(profileRecord?.ai_tier_models);
 
     const MAX_TURNS = 5;
     for (let turn = 1; turn <= MAX_TURNS; turn++) {
@@ -109,14 +112,25 @@ export class AiChatService {
       );
       const systemPrompt = buildSystemPrompt(systemContext);
 
-      const completion = await this.aiService.getAiChatCompletion(
-        systemPrompt,
-        currentHistory,
-        message,
-        provider,
-        model,
-        effectiveProviderOrder,
-      );
+      const hasRoutingOptions = localOnly || Object.keys(tierModels).length > 0;
+      const completion = hasRoutingOptions
+        ? await this.aiService.getAiChatCompletion(
+            systemPrompt,
+            currentHistory,
+            message,
+            provider,
+            model,
+            effectiveProviderOrder,
+            { localOnly, tierModels },
+          )
+        : await this.aiService.getAiChatCompletion(
+            systemPrompt,
+            currentHistory,
+            message,
+            provider,
+            model,
+            effectiveProviderOrder,
+          );
       const { responseText } = completion;
       lastProviderUsed = completion.providerUsed;
       lastModelUsed = completion.modelUsed;

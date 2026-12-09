@@ -111,21 +111,40 @@ describe('UserController & UserService Profile Preferences', () => {
 
     const updated = await service.updateProfile('user-1', {
       show_ai_insights: true,
-      ai_provider_order: ['ollama', 'gemini'],
+      ai_provider_order: ['on_device', 'ollama', 'gemini'],
+      ai_local_only: true,
+      ai_tier_models: {
+        on_device: '  gemma-4-e4b  ',
+        ollama: 'gemma4:e2b',
+        openai: '  gpt-5.4  ',
+        gemini: null,
+      },
       selected_ai_model_id: '  gpt-5.4-mini  ',
       theme_mode: 'dark',
     });
 
     expect(repoMock.updateProfile).toHaveBeenCalledWith('user-1', {
       show_ai_insights: true,
-      ai_provider_order: ['ollama', 'gemini', 'openai'],
+      ai_provider_order: ['on_device', 'ollama', 'gemini', 'openai'],
+      ai_local_only: true,
+      ai_tier_models: {
+        on_device: 'gemma-4-e4b',
+        ollama: 'gemma4:e2b',
+        openai: 'gpt-5.4',
+      },
       selected_ai_model_id: 'gpt-5.4-mini',
       theme_mode: 'dark',
     });
     expect(updated).toEqual({
       id: 'user-1',
       show_ai_insights: true,
-      ai_provider_order: ['ollama', 'gemini', 'openai'],
+      ai_provider_order: ['on_device', 'ollama', 'gemini', 'openai'],
+      ai_local_only: true,
+      ai_tier_models: {
+        on_device: 'gemma-4-e4b',
+        ollama: 'gemma4:e2b',
+        openai: 'gpt-5.4',
+      },
       selected_ai_model_id: 'gpt-5.4-mini',
       theme_mode: 'dark',
     });
@@ -133,6 +152,24 @@ describe('UserController & UserService Profile Preferences', () => {
     await expect(
       service.updateProfile('user-1', {
         ai_provider_order: ['anthropic', 'openai'],
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.updateProfile('user-1', {
+        ai_tier_models: { unknown_tier: 'my-model' },
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.updateProfile('user-1', {
+        ai_tier_models: { openai: 'x'.repeat(121) },
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.updateProfile('user-1', {
+        ai_local_only: 'yes' as unknown as boolean,
       }),
     ).rejects.toThrow(BadRequestException);
 

@@ -4,6 +4,9 @@ import {
   AI_MODELS,
   AI_PROVIDER_ORDER_PRESETS,
   AiCloudOrLocalProvider,
+  AiProviderTier,
+  AiTierModelPreferences,
+  extractServerExecutableProviders,
   normalizeProviderOrder,
   resolveProviderForModel,
 } from '../core/models';
@@ -21,7 +24,7 @@ export interface AiCompletionResult {
 }
 
 export interface AiModelsDiscoveryData {
-  defaultProviderOrder: AiCloudOrLocalProvider[];
+  defaultProviderOrder: AiProviderTier[];
   presets: typeof AI_PROVIDER_ORDER_PRESETS;
   catalog: typeof AI_MODEL_CATALOG;
   providers: {
@@ -29,6 +32,11 @@ export interface AiModelsDiscoveryData {
     gemini: { configured: boolean; defaultModel: string };
     ollama: OllamaHostDiscoveryResult & { defaultModel: string };
   };
+}
+
+export interface AiRoutingExecutionOptions {
+  localOnly?: boolean;
+  tierModels?: AiTierModelPreferences;
 }
 
 @Injectable()
@@ -184,23 +192,35 @@ export class AiService {
     preferredProvider = 'auto',
     model?: string,
     providerOrder?: readonly string[],
+    options?: AiRoutingExecutionOptions,
   ): Promise<AiCompletionResult> {
+    const localOnly = Boolean(options?.localOnly);
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
+      if (localOnly && directProvider !== 'ollama') {
+        throw new Error(
+          'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
+        );
+      }
       return this.invokeSingleCompletion(
         directProvider,
         systemPrompt,
         userPrompt,
-        model,
+        model || options?.tierModels?.[directProvider],
       );
     }
 
     const normalizedPreferred =
       preferredProvider?.trim().toLowerCase() || 'auto';
-    if (normalizedPreferred === 'auto' || normalizedPreferred === 'local') {
-      const chain = normalizeProviderOrder(
+    if (
+      normalizedPreferred === 'auto' ||
+      normalizedPreferred === 'local' ||
+      normalizedPreferred === 'on_device'
+    ) {
+      const chain = extractServerExecutableProviders(
         providerOrder,
         process.env.AI_PROVIDER_ORDER,
+        localOnly,
       );
 
       for (const provider of chain) {
@@ -209,7 +229,7 @@ export class AiService {
             provider,
             systemPrompt,
             userPrompt,
-            undefined,
+            options?.tierModels?.[provider],
           );
         } catch (err) {
           console.warn(
@@ -217,6 +237,12 @@ export class AiService {
             err instanceof Error ? err.message : err,
           );
         }
+      }
+
+      if (localOnly) {
+        throw new Error(
+          'Local Only mode is enabled and your Mac Ollama host could not be reached. Paid cloud providers were skipped.',
+        );
       }
     }
 
@@ -236,24 +262,36 @@ export class AiService {
     preferredProvider = 'auto',
     model?: string,
     providerOrder?: readonly string[],
+    options?: AiRoutingExecutionOptions,
   ): Promise<AiCompletionResult> {
+    const localOnly = Boolean(options?.localOnly);
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
+      if (localOnly && directProvider !== 'ollama') {
+        throw new Error(
+          'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
+        );
+      }
       return this.invokeSingleChatCompletion(
         directProvider,
         systemPrompt,
         history,
         message,
-        model,
+        model || options?.tierModels?.[directProvider],
       );
     }
 
     const normalizedPreferred =
       preferredProvider?.trim().toLowerCase() || 'auto';
-    if (normalizedPreferred === 'auto' || normalizedPreferred === 'local') {
-      const chain = normalizeProviderOrder(
+    if (
+      normalizedPreferred === 'auto' ||
+      normalizedPreferred === 'local' ||
+      normalizedPreferred === 'on_device'
+    ) {
+      const chain = extractServerExecutableProviders(
         providerOrder,
         process.env.AI_PROVIDER_ORDER,
+        localOnly,
       );
 
       for (const provider of chain) {
@@ -263,7 +301,7 @@ export class AiService {
             systemPrompt,
             history,
             message,
-            undefined,
+            options?.tierModels?.[provider],
           );
         } catch (err) {
           console.warn(
@@ -271,6 +309,12 @@ export class AiService {
             err instanceof Error ? err.message : err,
           );
         }
+      }
+
+      if (localOnly) {
+        throw new Error(
+          'Local Only mode is enabled and your Mac Ollama host could not be reached. Paid cloud providers were skipped.',
+        );
       }
     }
 

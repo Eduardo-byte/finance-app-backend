@@ -1,5 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { normalizeProviderOrder } from 'src/ai/core/models';
+import {
+  normalizeProviderOrder,
+  sanitizeAiTierModels,
+} from 'src/ai/core/models';
 import {
   UpdateUserProfileDto,
   UserDto,
@@ -45,6 +48,16 @@ export class UserMapper {
       );
       result.ai_provider_order = normalizeProviderOrder(rawOrder);
     }
+    if (typeof row.ai_local_only === 'boolean') {
+      result.ai_local_only = row.ai_local_only;
+    }
+    if (
+      row.ai_tier_models &&
+      typeof row.ai_tier_models === 'object' &&
+      !Array.isArray(row.ai_tier_models)
+    ) {
+      result.ai_tier_models = sanitizeAiTierModels(row.ai_tier_models);
+    }
     if (typeof row.selected_ai_model_id === 'string') {
       result.selected_ai_model_id = row.selected_ai_model_id.trim() || 'auto';
     }
@@ -84,6 +97,12 @@ export class UserMapper {
       persistence.ai_provider_order = normalizeProviderOrder(
         dto.ai_provider_order,
       );
+    }
+    if (dto.ai_local_only !== undefined) {
+      persistence.ai_local_only = Boolean(dto.ai_local_only);
+    }
+    if (dto.ai_tier_models !== undefined) {
+      persistence.ai_tier_models = sanitizeAiTierModels(dto.ai_tier_models);
     }
     if (dto.selected_ai_model_id !== undefined) {
       persistence.selected_ai_model_id = dto.selected_ai_model_id.trim();

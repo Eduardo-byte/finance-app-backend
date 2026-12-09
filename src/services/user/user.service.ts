@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import {
+  isAiProviderTier,
   normalizeProviderOrder,
-  VALID_AI_FALLBACK_PROVIDERS,
+  sanitizeAiTierModels,
+  VALID_AI_PROVIDER_TIERS,
 } from 'src/ai/core/models';
 import { UserMapper } from 'src/mappers/user/user.mapper';
 import {
@@ -18,7 +20,7 @@ import {
   VALID_REPORTING_CYCLE_MODES,
 } from 'src/utils/common/payday-cycle.util';
 
-const VALID_PROVIDER_SET = new Set<string>(VALID_AI_FALLBACK_PROVIDERS);
+const VALID_PROVIDER_SET = new Set<string>(VALID_AI_PROVIDER_TIERS);
 const VALID_THEME_MODE_SET = new Set<string>(THEME_MODES);
 
 @Injectable()
@@ -103,7 +105,7 @@ export class UserService {
         body.ai_provider_order.length === 0
       ) {
         throw new BadRequestException(
-          'Invalid ai_provider_order. Expected a non-empty array of openai, gemini, and ollama.',
+          'Invalid ai_provider_order. Expected a non-empty array of on_device, ollama, openai, and gemini.',
         );
       }
 
@@ -111,18 +113,60 @@ export class UserService {
       for (const rawProvider of body.ai_provider_order) {
         if (typeof rawProvider !== 'string') {
           throw new BadRequestException(
-            'Invalid ai_provider_order. Expected any order of openai, gemini, and ollama.',
+            'Invalid ai_provider_order. Expected any order of on_device, ollama, openai, and gemini.',
           );
         }
         const normalized = rawProvider.trim().toLowerCase();
         if (!VALID_PROVIDER_SET.has(normalized)) {
           throw new BadRequestException(
-            `Invalid AI provider "${rawProvider}". Expected openai, gemini, or ollama.`,
+            `Invalid AI provider "${rawProvider}". Expected on_device, ollama, openai, or gemini.`,
           );
         }
         cleanedProviders.push(normalized);
       }
       updates.ai_provider_order = normalizeProviderOrder(cleanedProviders);
+    }
+
+    if (body.ai_local_only !== undefined) {
+      if (typeof body.ai_local_only !== 'boolean') {
+        throw new BadRequestException('ai_local_only must be a boolean.');
+      }
+      updates.ai_local_only = body.ai_local_only;
+    }
+
+    if (body.ai_tier_models !== undefined) {
+      if (
+        !body.ai_tier_models ||
+        typeof body.ai_tier_models !== 'object' ||
+        Array.isArray(body.ai_tier_models)
+      ) {
+        throw new BadRequestException(
+          'ai_tier_models must be an object mapping provider tiers to model names.',
+        );
+      }
+
+      for (const [rawTier, rawModel] of Object.entries(body.ai_tier_models)) {
+        const tier = rawTier.trim().toLowerCase();
+        if (!isAiProviderTier(tier)) {
+          throw new BadRequestException(
+            `Invalid AI tier "${rawTier}". Expected on_device, ollama, openai, or gemini.`,
+          );
+        }
+        if (rawModel === null) {
+          continue;
+        }
+        if (typeof rawModel !== 'string') {
+          throw new BadRequestException(
+            `Model override for "${tier}" must be a string or null.`,
+          );
+        }
+        if (rawModel.trim().length > 120) {
+          throw new BadRequestException(
+            `Model override for "${tier}" must be at most 120 characters.`,
+          );
+        }
+      }
+      updates.ai_tier_models = sanitizeAiTierModels(body.ai_tier_models);
     }
 
     if (body.selected_ai_model_id !== undefined) {

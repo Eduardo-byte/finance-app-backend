@@ -9,9 +9,11 @@ import {
   AI_PROVIDER_ORDER_PRESETS,
   DEFAULT_AI_PROVIDER_ORDER,
   DEPRECATED_AI_MODEL_PATTERNS,
+  extractServerExecutableProviders,
   normalizeProviderOrder,
   resolveOllamaFallbackModels,
   resolveProviderForModel,
+  sanitizeAiTierModels,
 } from 'src/ai/core/models';
 import {
   buildDashboardInsightsPrompt,
@@ -61,10 +63,16 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(AI_MODELS.openai.defaultModel).toBe('gpt-5.4-mini');
     expect(AI_MODELS.gemini.defaultModel).toBe('gemini-3.8-flash');
     expect(AI_MODELS.ollama.defaultModel).toBe('gemma4:e4b');
-    expect(DEFAULT_AI_PROVIDER_ORDER).toEqual(['openai', 'gemini', 'ollama']);
+    expect(DEFAULT_AI_PROVIDER_ORDER).toEqual([
+      'openai',
+      'gemini',
+      'ollama',
+      'on_device',
+    ]);
     expect(AI_PROVIDER_ORDER_PRESETS.map((p) => p.id)).toEqual([
+      'phone_first',
+      'mac_first',
       'openai_first',
-      'local_first',
       'gemini_first',
     ]);
 
@@ -97,23 +105,62 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     ).toEqual(['gemma4:e4b', 'gemma4:e2b', 'gemma4:12b', 'llama3.2:3b']);
   });
 
-  it('normalizes configurable provider orders and resolves mutual Gemma 4 E4B <-> E2B fallback pairs', () => {
-    expect(normalizeProviderOrder()).toEqual(['openai', 'gemini', 'ollama']);
+  it('normalizes configurable 4-provider orders, enforces Local Only filtering, sanitizes tier models, and resolves Gemma 4 E4B <-> E2B pairs', () => {
+    expect(normalizeProviderOrder()).toEqual([
+      'openai',
+      'gemini',
+      'ollama',
+      'on_device',
+    ]);
+    expect(
+      normalizeProviderOrder(['on_device', 'ollama', 'openai', 'gemini']),
+    ).toEqual(['on_device', 'ollama', 'openai', 'gemini']);
     expect(normalizeProviderOrder(['ollama', 'openai', 'gemini'])).toEqual([
       'ollama',
       'openai',
       'gemini',
+      'on_device',
     ]);
     expect(normalizeProviderOrder(['gemini'])).toEqual([
       'gemini',
       'openai',
       'ollama',
+      'on_device',
     ]);
     expect(normalizeProviderOrder(undefined, 'local, openai, gemini')).toEqual([
       'ollama',
       'openai',
       'gemini',
+      'on_device',
     ]);
+
+    expect(
+      extractServerExecutableProviders(
+        ['on_device', 'ollama', 'openai', 'gemini'],
+        undefined,
+        false,
+      ),
+    ).toEqual(['ollama', 'openai', 'gemini']);
+    expect(
+      extractServerExecutableProviders(
+        ['on_device', 'ollama', 'openai', 'gemini'],
+        undefined,
+        true,
+      ),
+    ).toEqual(['ollama']);
+
+    expect(
+      sanitizeAiTierModels({
+        on_device: '  gemma-4-e4b  ',
+        ollama: 'qwen3:8b',
+        openai: '   ',
+        gemini: null,
+        invalid_tier: 'ignored',
+      }),
+    ).toEqual({
+      on_device: 'gemma-4-e4b',
+      ollama: 'qwen3:8b',
+    });
 
     expect(resolveOllamaFallbackModels('gemma4:e4b')).toEqual([
       'gemma4:e4b',
@@ -339,8 +386,13 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     const discovery = await aiService.discoverAvailableModels();
     const mapped = mapper.toModelsDiscoveryResponse(discovery);
 
-    expect(mapped.defaultProviderOrder).toEqual(['openai', 'gemini', 'ollama']);
-    expect(mapped.providerOrderPresets).toHaveLength(3);
+    expect(mapped.defaultProviderOrder).toEqual([
+      'openai',
+      'gemini',
+      'ollama',
+      'on_device',
+    ]);
+    expect(mapped.providerOrderPresets).toHaveLength(4);
     expect(mapped.providers.openai.configured).toBe(true);
     expect(mapped.providers.gemini.configured).toBe(false);
     expect(mapped.providers.ollama.reachable).toBe(true);
@@ -688,5 +740,78 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(
       ollamaEntries.filter((m) => m.available).map((m) => m.model),
     ).toEqual(['gemma4:12b', 'gemma4:latest', 'gemma3:1b']);
+  });
+
+  it('blocks paid cloud providers when localOnly is true and applies per-tier custom model overrides in Auto mode', async () => {
+    const mockOpenAi = {
+      getChatCompletion: jest.fn().mockResolvedValue('{"reply":"OpenAI ok"}'),
+    } as unknown as OpenAiProviderService;
+    const mockGemini = {
+      getChatCompletion: jest.fn().mockResolvedValue('{"reply":"Gemini ok"}'),
+    } as unknown as GeminiProviderService;
+    const mockOllama = {
+      getChatCompletionWithMeta: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Mac offline'))
+        .mockResolvedValueOnce({
+          text: '{"reply":"Mac custom ok"}',
+          modelUsed: 'qwen3:8b',
+        }),
+    } as unknown as OllamaProviderService;
+
+    const aiService = new AiService(mockOllama, mockGemini, mockOpenAi);
+
+    // Local Only ON + Mac offline -> NEVER calls OpenAI or Gemini
+    await expect(
+      aiService.getAiChatCompletion(
+        'sys',
+        [],
+        'Hello',
+        'auto',
+        undefined,
+        ['on_device', 'ollama', 'openai', 'gemini'],
+        { localOnly: true, tierModels: { ollama: 'qwen3:8b' } },
+      ),
+    ).rejects.toThrow(/Local Only mode is enabled/i);
+    expect(mockOpenAi.getChatCompletion).not.toHaveBeenCalled();
+    expect(mockGemini.getChatCompletion).not.toHaveBeenCalled();
+
+    // Local Only ON + Mac online -> passes custom tier model 'qwen3:8b'
+    const macReply = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Hello',
+      'auto',
+      undefined,
+      ['on_device', 'ollama', 'openai', 'gemini'],
+      { localOnly: true, tierModels: { ollama: 'qwen3:8b' } },
+    );
+    expect(macReply.providerUsed).toBe('ollama');
+    expect(macReply.modelUsed).toBe('qwen3:8b');
+    expect(mockOllama.getChatCompletionWithMeta).toHaveBeenLastCalledWith(
+      'sys',
+      [],
+      'Hello',
+      'qwen3:8b',
+    );
+
+    // Local Only OFF -> passes custom OpenAI tier model 'gpt-5.4-pro'
+    const openAiReply = await aiService.getAiChatCompletion(
+      'sys',
+      [],
+      'Hello',
+      'auto',
+      undefined,
+      ['openai', 'gemini', 'ollama', 'on_device'],
+      { localOnly: false, tierModels: { openai: 'gpt-5.4-pro' } },
+    );
+    expect(openAiReply.providerUsed).toBe('openai');
+    expect(openAiReply.modelUsed).toBe('gpt-5.4-pro');
+    expect(mockOpenAi.getChatCompletion).toHaveBeenCalledWith(
+      'sys',
+      [],
+      'Hello',
+      'gpt-5.4-pro',
+    );
   });
 });

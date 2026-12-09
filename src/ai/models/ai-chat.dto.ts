@@ -11,9 +11,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
-  VALID_AI_FALLBACK_PROVIDERS,
+  VALID_AI_PROVIDER_TIERS,
   type AiCloudOrLocalProvider,
   type AiProviderOrderPreset,
+  type AiProviderTier,
 } from '../core/models';
 
 export class ChatMessageDto {
@@ -46,12 +47,12 @@ export class AiChatRequestDto {
 
   @IsOptional()
   @IsArray()
-  @IsIn(Array.from(VALID_AI_FALLBACK_PROVIDERS), {
+  @IsIn(Array.from(VALID_AI_PROVIDER_TIERS), {
     each: true,
     message:
-      'providerOrder entries must each be one of: openai, gemini, ollama.',
+      'providerOrder entries must each be one of: on_device, ollama, openai, gemini.',
   })
-  providerOrder?: AiCloudOrLocalProvider[];
+  providerOrder?: AiProviderTier[];
 }
 
 export class ConfirmActionDraftDto {
@@ -206,7 +207,7 @@ export interface AiModelOptionDto {
 }
 
 export interface AiModelsDiscoveryResponseDto {
-  defaultProviderOrder: AiCloudOrLocalProvider[];
+  defaultProviderOrder: AiProviderTier[];
   providerOrderPresets: AiProviderOrderPreset[];
   providers: {
     openai: { configured: boolean; defaultModel: string };

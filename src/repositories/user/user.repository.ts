@@ -18,6 +18,8 @@ export interface UserProfile {
   reporting_cycle_mode?: string | null;
   show_ai_insights?: boolean | null;
   ai_provider_order?: string[] | null;
+  ai_local_only?: boolean | null;
+  ai_tier_models?: Record<string, string> | null;
   selected_ai_model_id?: string | null;
   theme_mode?: string | null;
 }
@@ -31,6 +33,8 @@ export interface UpdateUserProfilePayload {
   last_name?: string | null;
   show_ai_insights?: boolean;
   ai_provider_order?: string[];
+  ai_local_only?: boolean;
+  ai_tier_models?: Record<string, string | null>;
   selected_ai_model_id?: string;
   theme_mode?: 'light' | 'dark';
 }
