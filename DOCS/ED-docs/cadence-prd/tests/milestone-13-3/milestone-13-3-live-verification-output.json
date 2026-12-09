@@ -1,0 +1,123 @@
+{
+  "phase": "milestone-13-3",
+  "executedAt": "2026-12-09T11:40:29.694Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "totalChecks": 12,
+  "passed": 12,
+  "failed": 0,
+  "teardownProof": {
+    "status": "CLEANED",
+    "deletedPrivateQaTxId": "6418d409-53c2-47d6-b95e-75c9fbc2d4fc",
+    "leftoverQaRows": 0
+  },
+  "checks": [
+    {
+      "index": 1,
+      "category": "13.3 Security",
+      "name": "Unauthenticated POST /ai/local/context",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 2,
+      "category": "13.3 Security",
+      "name": "Unauthenticated POST /ai/local/interpret",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 401",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 3,
+      "category": "13.3 Negative Validation",
+      "name": "Rejects empty rawResponse on POST /ai/local/interpret",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 4,
+      "category": "13.3 Negative Validation",
+      "name": "Rejects non-boolean includeDashboardSummary on POST /ai/local/context",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 5,
+      "category": "13.3 Negative Validation",
+      "name": "Rejects non-boolean strictProviderOrder on POST /ai/chat",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 6,
+      "category": "13.3 Local Context",
+      "name": "POST /ai/local/context returns RLS-safe systemPrompt + dashboard & debts with 0 cloud LLM spend and ignores mutation tools",
+      "expected": "201 + loadedTools includes get_dashboard_summary & get_debts + UUID-complete prompt",
+      "actual": "HTTP 201 loadedTools=[\"get_dashboard_summary\",\"get_debts\"] promptLen=15642",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 7,
+      "category": "13.3 Local Interpret",
+      "name": "POST /ai/local/interpret normalizes local-model key drift and strips ghost-confirm text",
+      "expected": "status=final + providerUsed=on_device + modelUsed=Gemini Nano 4 Full [TPU] + no tap Confirm",
+      "actual": "HTTP 201 status=final model=Gemini Nano 4 Full [TPU] reply=\"Your Safe to Spend is ready.\"",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 8,
+      "category": "13.3 Read-Tool Loop",
+      "name": "POST /ai/local/interpret executes requested read tools and returns needs_tool_followup",
+      "expected": "status=needs_tool_followup + executedTools=[get_debts] + refreshed systemPrompt",
+      "actual": "HTTP 201 status=needs_tool_followup executed=[\"get_debts\"]",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 9,
+      "category": "13.3 Draft Parity (Rule F17)",
+      "name": "POST /ai/local/interpret intercepts create_transaction into editable AiActionDraft with 0 silent writes",
+      "expected": "status=final + draft.actionType=create_transaction + needsConfirmation=true + 0 DB writes",
+      "actual": "HTTP 201 actionType=create_transaction needsConfirm=true silentWrites=0",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 10,
+      "category": "13.3 Strict Segment Routing",
+      "name": "POST /ai/chat with strictProviderOrder=true and providerOrder=[\"on_device\"] returns clean 503 without calling paid cloud",
+      "expected": "503 Service Unavailable with zero providerUsed",
+      "actual": "HTTP 503 msg=\"All AI providers are currently unavailable, unconfigured, or mismatching model settings.\"",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 11,
+      "category": "13.3 Local Only Guard",
+      "name": "POST /ai/chat with ai_local_only=true blocks direct paid OpenAI request with clean 503 plain-English error",
+      "expected": "503 + \"Local Only mode is enabled...\"",
+      "actual": "HTTP 503 msg=\"Local Only mode is enabled. Paid cloud providers are blocked in your Settings.\"",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "index": 12,
+      "category": "13.3 Cross-Partner RLS",
+      "name": "Eduardo's scope='private' transaction appears in Eduardo's /ai/local/context and NEVER in Monica's",
+      "expected": "eduSeesPrivate=true & monSeesPrivate=false",
+      "actual": "qaTxId=created eduSees=true monSees=false",
+      "passed": true,
+      "detail": ""
+    }
+  ]
+}

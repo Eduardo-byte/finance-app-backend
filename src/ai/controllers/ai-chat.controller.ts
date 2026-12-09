@@ -7,6 +7,10 @@ import {
   AiChatRequestDto,
   AiModelsDiscoveryResponseDto,
   ConfirmActionDraftDto,
+  LocalAiContextRequestDto,
+  LocalAiContextResponseDto,
+  LocalAiInterpretRequestDto,
+  LocalAiInterpretResponseDto,
 } from 'src/ai/models/ai-chat.dto';
 import { AiChatService } from 'src/ai/services/ai-chat.service';
 
@@ -31,10 +35,28 @@ export class AiChatController {
     @Body() body: AiChatRequestDto,
     @Req() req?: AuthenticatedAiRequest,
   ): Promise<Record<string, unknown>> {
-    const { message, history = [], provider, model, providerOrder } = body;
+    const {
+      message,
+      history = [],
+      provider,
+      model,
+      providerOrder,
+      strictProviderOrder,
+    } = body;
     const caller = req?.user?.id
       ? { id: req.user.id, email: req.user.email }
       : undefined;
+    if (strictProviderOrder) {
+      return this.aiChatService.processChat(
+        message,
+        history,
+        provider,
+        model,
+        providerOrder,
+        caller,
+        true,
+      );
+    }
     return this.aiChatService.processChat(
       message,
       history,
@@ -43,6 +65,28 @@ export class AiChatController {
       providerOrder,
       caller,
     );
+  }
+
+  @Post('local/context')
+  async getLocalContext(
+    @Body() body: LocalAiContextRequestDto,
+    @Req() req?: AuthenticatedAiRequest,
+  ): Promise<LocalAiContextResponseDto> {
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
+    return this.aiChatService.buildLocalContext(body, caller);
+  }
+
+  @Post('local/interpret')
+  async interpretLocalResponse(
+    @Body() body: LocalAiInterpretRequestDto,
+    @Req() req?: AuthenticatedAiRequest,
+  ): Promise<LocalAiInterpretResponseDto> {
+    const caller = req?.user?.id
+      ? { id: req.user.id, email: req.user.email }
+      : undefined;
+    return this.aiChatService.interpretLocalResponse(body, caller);
   }
 
   @Post('confirm-action')

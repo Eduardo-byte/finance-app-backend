@@ -283,12 +283,37 @@ export function normalizeProviderOrder(
  * Filters a 4-tier priority list down to providers the NestJS server can execute
  * directly (skipping phone-only 'on_device', and skipping paid cloud providers
  * when the user has enabled "Local Only — Never Call Paid Cloud").
+ *
+ * When `strictProviderOrder` is true, only server providers explicitly present
+ * in `requestedOrder` are returned (omitted providers are NOT auto-appended),
+ * enabling true multi-segment hybrid routing (e.g. Mac First: Mac -> Phone -> Cloud).
  */
 export function extractServerExecutableProviders(
   requestedOrder?: readonly string[] | string | null,
   envOrderRaw?: string,
   localOnly = false,
+  strictProviderOrder = false,
 ): AiCloudOrLocalProvider[] {
+  if (strictProviderOrder && requestedOrder) {
+    const tokens = Array.isArray(requestedOrder)
+      ? requestedOrder
+      : typeof requestedOrder === 'string'
+        ? requestedOrder.split(',')
+        : [];
+    const strictProviders: AiCloudOrLocalProvider[] = [];
+    for (const raw of tokens) {
+      if (typeof raw !== 'string') continue;
+      const cleaned = raw.trim().toLowerCase();
+      const mapped = cleaned === 'local' ? 'ollama' : cleaned;
+      if (isFallbackProvider(mapped) && !strictProviders.includes(mapped)) {
+        strictProviders.push(mapped);
+      }
+    }
+    return localOnly
+      ? strictProviders.filter((provider) => provider === 'ollama')
+      : strictProviders;
+  }
+
   const fullOrder = normalizeProviderOrder(requestedOrder, envOrderRaw);
   const serverProviders = fullOrder.filter(isFallbackProvider);
   if (localOnly) {

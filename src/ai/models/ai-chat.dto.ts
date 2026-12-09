@@ -53,6 +53,52 @@ export class AiChatRequestDto {
       'providerOrder entries must each be one of: on_device, ollama, openai, gemini.',
   })
   providerOrder?: AiProviderTier[];
+
+  @IsOptional()
+  @IsBoolean()
+  strictProviderOrder?: boolean;
+}
+
+export class LocalAiToolCallDto {
+  @IsString()
+  @IsNotEmpty({ message: 'tool type is required.' })
+  type!: string;
+
+  @IsOptional()
+  @IsObject()
+  parameters?: Record<string, unknown>;
+}
+
+export class LocalAiContextRequestDto {
+  @IsOptional()
+  @IsBoolean()
+  includeDashboardSummary?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LocalAiToolCallDto)
+  requestedTools?: LocalAiToolCallDto[];
+}
+
+export class LocalAiInterpretRequestDto {
+  @IsString()
+  @IsNotEmpty({ message: 'rawResponse is required.' })
+  rawResponse!: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => LocalAiToolCallDto)
+  executedTools?: LocalAiToolCallDto[];
+
+  @IsOptional()
+  @IsString()
+  providerUsed?: string;
+
+  @IsOptional()
+  @IsString()
+  modelUsed?: string;
 }
 
 export class ConfirmActionDraftDto {
@@ -221,4 +267,20 @@ export interface AiModelsDiscoveryResponseDto {
     };
   };
   models: AiModelOptionDto[];
+}
+
+export interface LocalAiContextResponseDto {
+  systemPrompt: string;
+  loadedTools: string[];
+  localOnly: boolean;
+  aiProviderOrder: AiProviderTier[];
+  aiTierModels: Partial<Record<AiProviderTier, string>>;
+}
+
+export interface LocalAiInterpretResponseDto {
+  status: 'final' | 'needs_tool_followup';
+  executedTools: LocalAiToolCallDto[];
+  systemPrompt?: string;
+  toolSummaryMessage?: string;
+  response?: Record<string, unknown>;
 }

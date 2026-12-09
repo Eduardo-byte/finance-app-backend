@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import {
   AI_MODEL_CATALOG,
   AI_MODELS,
@@ -37,6 +37,7 @@ export interface AiModelsDiscoveryData {
 export interface AiRoutingExecutionOptions {
   localOnly?: boolean;
   tierModels?: AiTierModelPreferences;
+  strictProviderOrder?: boolean;
 }
 
 @Injectable()
@@ -198,7 +199,7 @@ export class AiService {
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
       if (localOnly && directProvider !== 'ollama') {
-        throw new Error(
+        throw new ServiceUnavailableException(
           'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
         );
       }
@@ -221,6 +222,7 @@ export class AiService {
         providerOrder,
         process.env.AI_PROVIDER_ORDER,
         localOnly,
+        Boolean(options?.strictProviderOrder),
       );
 
       for (const provider of chain) {
@@ -240,13 +242,13 @@ export class AiService {
       }
 
       if (localOnly) {
-        throw new Error(
+        throw new ServiceUnavailableException(
           'Local Only mode is enabled and your Mac Ollama host could not be reached. Paid cloud providers were skipped.',
         );
       }
     }
 
-    throw new Error(
+    throw new ServiceUnavailableException(
       'All AI providers are currently unavailable, unconfigured, or mismatching model settings.',
     );
   }
@@ -268,7 +270,7 @@ export class AiService {
     const directProvider = this.resolveDirectProvider(preferredProvider, model);
     if (directProvider) {
       if (localOnly && directProvider !== 'ollama') {
-        throw new Error(
+        throw new ServiceUnavailableException(
           'Local Only mode is enabled. Paid cloud providers are blocked in your Settings.',
         );
       }
@@ -292,6 +294,7 @@ export class AiService {
         providerOrder,
         process.env.AI_PROVIDER_ORDER,
         localOnly,
+        Boolean(options?.strictProviderOrder),
       );
 
       for (const provider of chain) {
@@ -312,13 +315,13 @@ export class AiService {
       }
 
       if (localOnly) {
-        throw new Error(
+        throw new ServiceUnavailableException(
           'Local Only mode is enabled and your Mac Ollama host could not be reached. Paid cloud providers were skipped.',
         );
       }
     }
 
-    throw new Error(
+    throw new ServiceUnavailableException(
       'All AI providers are currently unavailable, unconfigured, or mismatching model settings.',
     );
   }

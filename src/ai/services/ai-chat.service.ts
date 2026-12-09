@@ -8,14 +8,21 @@ import {
   AiConfirmedActionReceipt,
 } from '../core/types';
 import { stripGhostConfirmText } from '../core/draft-builder';
-import { sanitizeAiTierModels } from '../core/models';
+import { normalizeProviderOrder, sanitizeAiTierModels } from '../core/models';
 import { buildSystemPrompt } from '../core/prompts';
 import {
   AiChatMapper,
   AiFetchedState,
   createEmptyAiFetchedState,
 } from '../mappers/ai-chat.mapper';
-import { AiModelsDiscoveryResponseDto } from '../models/ai-chat.dto';
+import {
+  AiModelsDiscoveryResponseDto,
+  LocalAiContextRequestDto,
+  LocalAiContextResponseDto,
+  LocalAiInterpretRequestDto,
+  LocalAiInterpretResponseDto,
+  LocalAiToolCallDto,
+} from '../models/ai-chat.dto';
 import { AiToolRegistry } from './tool-registry.service';
 import { AiActionRouter } from './action-router.service';
 import {
@@ -65,6 +72,7 @@ export class AiChatService {
     model?: string,
     providerOrder?: readonly string[],
     caller?: AiCallerContext,
+    strictProviderOrder = false,
   ): Promise<Record<string, unknown>> {
     const fetchedState: FetchedState = createEmptyAiFetchedState();
     const activeUser = await this.resolveCaller(caller);
@@ -112,7 +120,8 @@ export class AiChatService {
       );
       const systemPrompt = buildSystemPrompt(systemContext);
 
-      const hasRoutingOptions = localOnly || Object.keys(tierModels).length > 0;
+      const hasRoutingOptions =
+        localOnly || Object.keys(tierModels).length > 0 || strictProviderOrder;
       const completion = hasRoutingOptions
         ? await this.aiService.getAiChatCompletion(
             systemPrompt,
@@ -121,7 +130,11 @@ export class AiChatService {
             provider,
             model,
             effectiveProviderOrder,
-            { localOnly, tierModels },
+            {
+              localOnly,
+              tierModels,
+              ...(strictProviderOrder ? { strictProviderOrder: true } : {}),
+            },
           )
         : await this.aiService.getAiChatCompletion(
             systemPrompt,
@@ -251,6 +264,253 @@ export class AiChatService {
       providerUsed: lastProviderUsed,
       modelUsed: lastModelUsed,
     });
+  }
+
+  /**
+   * Builds privacy-safe, RLS-enforced financial context and system instructions
+   * for on-device Tier-1 LLM inference (LiteRT-LM / Pixel 11 AICore TPU).
+   * Strictly executes read-only NestJS domain Services (zero cloud LLM spend,
+   * zero mutations).
+   */
+  async buildLocalContext(
+    request: LocalAiContextRequestDto = {},
+    caller?: AiCallerContext,
+  ): Promise<LocalAiContextResponseDto> {
+    const fetchedState: FetchedState = createEmptyAiFetchedState();
+    const activeUser = await this.resolveCaller(caller);
+    const loadedTools: string[] = [];
+
+    let householdMembers: AiHouseholdMemberRef[] = [];
+    if (this.aiToolExecutor) {
+      try {
+        householdMembers = await this.aiToolExecutor.preloadCoreContext(
+          fetchedState,
+          activeUser,
+        );
+      } catch (err) {
+        console.warn('Error pre-loading local AI core context:', err);
+      }
+
+      if (request.includeDashboardSummary !== false) {
+        const executed = await this.aiToolExecutor.executeReadTool(
+          { type: 'get_dashboard_summary', parameters: { view: 'personal' } },
+          fetchedState,
+          activeUser,
+        );
+        if (executed) {
+          loadedTools.push('get_dashboard_summary');
+        }
+      }
+
+      if (Array.isArray(request.requestedTools)) {
+        for (const tool of request.requestedTools) {
+          const candidate: AgentAction = {
+            type: tool.type.trim(),
+            parameters: tool.parameters ?? {},
+          };
+          if (this.aiActionRouter.routeAction(candidate) !== 'fetch') {
+            continue;
+          }
+          const executed = await this.aiToolExecutor.executeReadTool(
+            candidate,
+            fetchedState,
+            activeUser,
+          );
+          if (executed && !loadedTools.includes(candidate.type)) {
+            loadedTools.push(candidate.type);
+          }
+        }
+      }
+    }
+
+    const profileRecord = fetchedState.household?.data?.profile;
+    const rawProfileOrder = profileRecord?.ai_provider_order;
+    const savedProfileOrder: string[] | undefined = Array.isArray(
+      rawProfileOrder,
+    )
+      ? rawProfileOrder.filter(
+          (item): item is string => typeof item === 'string',
+        )
+      : undefined;
+
+    const systemContext = this.aiChatMapper.toSystemContext(
+      fetchedState,
+      householdMembers,
+    );
+    const systemPrompt = buildSystemPrompt(systemContext);
+
+    return {
+      systemPrompt,
+      loadedTools,
+      localOnly: profileRecord?.ai_local_only === true,
+      aiProviderOrder: normalizeProviderOrder(
+        savedProfileOrder,
+        process.env.AI_PROVIDER_ORDER,
+      ),
+      aiTierModels: sanitizeAiTierModels(profileRecord?.ai_tier_models),
+    };
+  }
+
+  /**
+   * Interprets raw text emitted by an on-device phone model using the exact
+   * same tolerant JSON parser, deterministic read/simulation tools, and
+   * 100% Human-in-the-Loop mutation draft interception (Rule F17) as cloud/Mac chat.
+   */
+  async interpretLocalResponse(
+    request: LocalAiInterpretRequestDto,
+    caller?: AiCallerContext,
+  ): Promise<LocalAiInterpretResponseDto> {
+    const fetchedState: FetchedState = createEmptyAiFetchedState();
+    const activeUser = await this.resolveCaller(caller);
+    const providerUsed = request.providerUsed?.trim() || 'on_device';
+    const modelUsed = request.modelUsed?.trim() || 'Phone (On-Device)';
+
+    let householdMembers: AiHouseholdMemberRef[] = [];
+    if (this.aiToolExecutor) {
+      try {
+        householdMembers = await this.aiToolExecutor.preloadCoreContext(
+          fetchedState,
+          activeUser,
+        );
+      } catch (err) {
+        console.warn('Error pre-loading local AI interpret context:', err);
+      }
+
+      if (Array.isArray(request.executedTools)) {
+        for (const prevTool of request.executedTools) {
+          const candidate: AgentAction = {
+            type: prevTool.type.trim(),
+            parameters: prevTool.parameters ?? {},
+          };
+          if (this.aiActionRouter.routeAction(candidate) === 'fetch') {
+            await this.aiToolExecutor.executeReadTool(
+              candidate,
+              fetchedState,
+              activeUser,
+            );
+          }
+        }
+      }
+    }
+
+    const agentData = this.parseAndNormalizeAgentResponse(request.rawResponse);
+    const actions = this.normalizeAgentActions(
+      agentData as unknown as Record<string, unknown>,
+    );
+
+    if (actions.length === 0) {
+      const safeReply = stripGhostConfirmText(
+        this.resolveNonEmptyReply(agentData.reply, request.rawResponse),
+        false,
+      );
+      return {
+        status: 'final',
+        executedTools: [],
+        response: this.aiChatMapper.toChatResponse({
+          reply: safeReply,
+          actionExecuted: null,
+          actionsExecuted: [],
+          choices: agentData.choices || null,
+          nextSteps: agentData.nextSteps || null,
+          providerUsed,
+          modelUsed,
+        }),
+      };
+    }
+
+    const hasMutation = actions.some(
+      (act) => this.aiActionRouter.routeAction(act) === 'mutation',
+    );
+    if (hasMutation && this.aiToolExecutor) {
+      if (!fetchedState.categories.loaded) {
+        await this.aiToolExecutor.executeReadTool(
+          { type: 'get_categories', parameters: {} },
+          fetchedState,
+          activeUser,
+        );
+      }
+      if (!fetchedState.accounts.loaded) {
+        await this.aiToolExecutor.executeReadTool(
+          { type: 'get_accounts', parameters: {} },
+          fetchedState,
+          activeUser,
+        );
+      }
+    }
+
+    const newlyExecuted: LocalAiToolCallDto[] = [];
+
+    for (const action of actions) {
+      const routeType = this.aiActionRouter.routeAction(action);
+
+      if (routeType === 'fetch' && this.aiToolExecutor) {
+        const executed = await this.aiToolExecutor.executeReadTool(
+          action,
+          fetchedState,
+          activeUser,
+        );
+        if (executed) {
+          newlyExecuted.push({
+            type: action.type,
+            parameters: action.parameters,
+          });
+        }
+      } else if (routeType === 'mutation') {
+        const draft = this.mapActionToDraft(action, fetchedState);
+        const draftReply =
+          typeof agentData.reply === 'string' &&
+          agentData.reply.trim().length > 0
+            ? agentData.reply.trim()
+            : `${draft.summary} Review the details below and tap Confirm to proceed.`;
+
+        return {
+          status: 'final',
+          executedTools: newlyExecuted,
+          response: this.aiChatMapper.toChatResponse({
+            reply: draftReply,
+            actionExecuted: null,
+            actionsExecuted: [],
+            choices: agentData.choices || null,
+            nextSteps: null,
+            draft,
+            providerUsed,
+            modelUsed,
+          }),
+        };
+      }
+    }
+
+    if (newlyExecuted.length > 0) {
+      const refreshedContext = this.aiChatMapper.toSystemContext(
+        fetchedState,
+        householdMembers,
+      );
+      return {
+        status: 'needs_tool_followup',
+        executedTools: newlyExecuted,
+        systemPrompt: buildSystemPrompt(refreshedContext),
+        toolSummaryMessage:
+          'Requested service-backed read/simulation tools executed successfully. The updated confirmed facts and deterministic projections are now loaded into your system context with exact UUIDs. Answer clearly in GBP (£), separate facts from projections, do NOT say "tap Confirm below" unless you emit a write mutation action, and include helpful nextSteps.',
+      };
+    }
+
+    const safeReply = stripGhostConfirmText(
+      this.resolveNonEmptyReply(agentData.reply, request.rawResponse),
+      false,
+    );
+    return {
+      status: 'final',
+      executedTools: [],
+      response: this.aiChatMapper.toChatResponse({
+        reply: safeReply,
+        actionExecuted: null,
+        actionsExecuted: [],
+        choices: agentData.choices || null,
+        nextSteps: agentData.nextSteps || null,
+        providerUsed,
+        modelUsed,
+      }),
+    };
   }
 
   async confirmAction(

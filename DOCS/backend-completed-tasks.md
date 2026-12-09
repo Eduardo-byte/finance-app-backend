@@ -4039,3 +4039,28 @@ npx tsc --noEmit && npm test && npm run lint
 2. In **AI Provider Priority**, switch presets (**Phone First**, **Mac First**, **OpenAI First**, **Gemini First**), toggle **Local Only — Never Call Paid Cloud**, and expand **Preferred model** under any tier to save a preset or custom model name — pull down to refresh Settings to confirm every change persisted to Supabase `public.profiles`.
 3. Sign in on your partner's phone (Monica's Pixel 9a) and confirm her provider order, Local Only switch, and per-tier model overrides stay completely separate from yours.
 4. Scroll to **On-Device Phone AI Models** to verify your detected RAM/AICore badges, **Download in App** / **Open Model Page** / **Import Downloaded `.litertlm` File**, and the **Step-by-step setup guide** in both Light and Dark Mode.
+
+
+---
+
+## 2026-12-09 — Part D, Phase 13, Milestone 13.3: On-Device Local Context/Interpretation APIs, Strict Hybrid Segment Routing & Clean `503` Local Only Guard
+
+### What Was Changed
+
+- **On-Device Companion Endpoints (`src/ai/controllers/ai-chat.controller.ts`, `src/ai/services/ai-chat.service.ts`, `src/ai/models/ai-chat.dto.ts`):**
+  - Added `@UseGuards(AuthGuard)` `POST /ai/local/context` (`LocalAiContextRequestDto`) preloading core profile/household/accounts/categories + `get_dashboard_summary` (Personal view by default) + requested read-only tools through `AiToolExecutorService` under strict caller JWT RLS (`0` cloud LLM spend, strictly ignoring any mutation tools).
+  - Added `@UseGuards(AuthGuard)` `POST /ai/local/interpret` (`LocalAiInterpretRequestDto`) reusing the exact tolerant JSON parser, deterministic read/simulation tool follow-up (`needs_tool_followup`), ghost-confirm stripping, and 100% Human-in-the-Loop mutation draft interception (`AiChatMapper.toActionDraft`, zero silent DB writes) so on-device phone models achieve 1:1 Draft Card parity with Cloud and Mac Ollama.
+- **Strict Segment Routing & Clean HTTP `503` Guards (`src/ai/core/models.ts`, `src/ai/services/ai.service.ts`):**
+  - Added optional `strictProviderOrder?: boolean` to `AiChatRequestDto`, `extractServerExecutableProviders`, and `AiService` so multi-segment hybrid orders like **`Mac First` (`Mac → Phone → OpenAI → Gemini`)** can probe strictly `["ollama"]` without silently jumping to paid cloud before the phone's free Tier-1 backup runs.
+  - Upgraded `AiService` `localOnly` and unavailable-provider errors from generic `Error` (`HTTP 500`) to `ServiceUnavailableException` (`HTTP 503`), preserving exact plain-English messages (`"Local Only mode is enabled. Paid cloud providers are blocked in your Settings."`) cleanly over HTTP.
+- **Tests & Live Proof-of-Work Evidence:**
+  - Added `test/unit/ai-local-context-and-routing.spec.ts` (`42/42` suites, `311/311` tests PASS in UTC & `TZ=Europe/London`, ESLint `0/0`, `nest build` clean).
+  - Committed repeatable live HTTP, Rule F17 Draft Parity & Cross-Partner RLS verification under `DOCS/ED-docs/cadence-prd/tests/milestone-13-3/` (`12/12` PASS, Eduardo's `scope='private'` transaction visible to Eduardo and invisible to Monica in `/ai/local/context`, `0` silent writes, `TEARDOWN_PROOF: {"status":"CLEANED","leftoverQaRows":0}`).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+
+1. Restart your NestJS backend (`cd /Users/eduardobrito/Desktop/finance-app-backend && npm run start:dev`) and open **Cadence → AI Assistant** on your phone or Android emulator.
+2. Inspect the top **Model Selector Bar**: confirm **`Auto (My Order)`** appears alongside hardware-gated Phone chips (`Phone Gemma 4 E2B` / `E4B` on Expo Go & Pixel 9a; plus **`Gemini Nano 4 [TPU]`** chips on Eduardo's Pixel 11 native build).
+3. Tap **`Phone Gemma 4 E2B`** in Expo Go and tap **`Safe to Spend today`** to verify the honest plain-English APK guidance message (zero silent cloud fallback).
+4. Open **Settings → AI Provider Priority**, select **Phone First**, return to **AI Assistant** on **`Auto (My Order)`**, and ask **`What is my Safe to Spend today?`** — verify seamless Tier-1 → Tier-2 Mac Ollama (`gemma4:latest`) live GBP response (or direct on-device execution + editable Draft Confirmation Cards on a native Android build).
+5. Turn **Local Only — Never Call Paid Cloud** ON in **Settings**, return to **AI Assistant**, select **`GPT-5.4 Mini`**, and send a prompt — verify paid cloud is blocked cleanly with `"Local Only mode is enabled. Paid cloud providers are blocked in your Settings."` and verify **Dark Mode** contrast.
