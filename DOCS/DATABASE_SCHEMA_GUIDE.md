@@ -1,197 +1,86 @@
-# 🗄️ Premium Finance App - Database Schema Master Reference
+# Cadence — Database Schema Master Reference (Supabase PostgreSQL 17)
 
-This document is the absolute "Source of Truth" for the PostgreSQL/Supabase database schema of the **Finance App** project. It details every table, column, trigger, and security policy to ensure full alignment for future database migrations and AI context integrations.
-
----
-
-## 🧭 1. Database Architecture & RLS Philosophy
-
-Our database sits strictly inside **Supabase (PostgreSQL)**. All access is controlled using a request-scoped Supabase client that propagates the user's JWT. 
-*   **Row-Level Security (RLS)** is enabled on every table to isolate user data.
-*   **Default Schema**: `public`
-*   **Primary Keys**: Standard `uuid` with `gen_random_uuid()` generation.
-*   **Bidirectional Sync Trigger**: Keeps legacy columns like `is_hidden` and the new, expanded `scope` column completely synchronized without update locks or recursion.
+> **Source of Truth:** Synced to all **37 sequential Supabase migrations** (`20260531223613_initial_schema.sql` through `20261209130000_ai_governance_super_admin_and_byok.sql`) live on Supabase Cloud (`your-supabase-project-ref`).
 
 ---
 
-## 📂 2. Full Table & Column Registry
+## 1. Database Architecture & Security Principles
 
-### 📁 `public.profiles` (User Profiles)
-Stores core information about registered users. Extends the default `auth.users` schema.
-*   **`id`** (`uuid`, Primary Key): References `auth.users(id) ON DELETE CASCADE`.
-*   **`email`** (`text`): User email address.
-*   **`first_name`** (`text`, Nullable): User's first name.
-*   **`last_name`** (`text`, Nullable): User's last name.
-*   **`payday_day`** (`integer`, Default `1`, Nullable): Day of the month of the user's payday.
-*   **`minimum_safe_buffer`** (`numeric`, Default `0`, Nullable): Cash buffer subtracted from "Safe to Spend" calculations.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.accounts` (Financial Accounts)
-Stores bank accounts, cash balances, or credit card accounts.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`name`** (`text`): Custom name (e.g. 'HSBC Main', 'Monzo Pot').
-*   **`type`** (`text`): Account type (e.g. 'bank', 'cash', 'credit').
-*   **`balance`** (`numeric`): Current available funds. Default `0`.
-*   **`included_in_safe_to_spend`** (`boolean`): Default `true`. If false, excluded from Safe-to-Spend.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.categories` (Transaction Categories)
-Stores transaction classification nodes (e.g. 'Groceries', 'Rent').
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`name`** (`text`): Category name.
-*   **`type`** (`text`): Type constraint (`'income'` or `'expense'`).
-*   **`icon`** (`text`, Nullable): Lucide icon identifier.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.transactions` (The Financial Ledger)
-The primary ledger of income, expense, transfer, or saving events.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`account_id`** (`uuid`): References `public.accounts(id) ON DELETE CASCADE`.
-*   **`category_id`** (`uuid`, Nullable): References `public.categories(id) ON DELETE CASCADE`.
-*   **`amount`** (`numeric`): Transaction value in £.
-*   **`type`** (`text`): Class constraint (`'income'` or `'expense'`).
-*   **`expense_nature`** (`text`, Nullable): Classification (`'one-off'`, `'recurring'`, `'essential'`, `'extra'`).
-*   **`date`** (`date`): Date the transaction occurred.
-*   **`note`** (`text`, Nullable): Free-text comment or merchant info.
-*   **`scope`** (`text`): The privacy source of truth (`'private'`, `'shared'`, or `'household'`). Default `'shared'`.
-*   **`is_hidden`** (`boolean`): Legacy/compatibility indicator. Automatically kept in sync with `scope = 'private'` via DB triggers. Default `false`.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.budgets` (Spending Limits)
-Sets budget limits for specific category targets in specific months.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`category_id`** (`uuid`): References `public.categories(id) ON DELETE CASCADE`.
-*   **`amount`** (`numeric`): The spending limit in £.
-*   **`month`** (`integer`): Month target (`1` to `12`).
-*   **`year`** (`integer`): Year target (e.g. `2026`).
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-*   **Constraints**: Unique composite constraint: `unique(user_id, category_id, month, year)`.
-
-### 📁 `public.recurring_transactions` (Subscriptions & Bills)
-Tracks recurring monthly, weekly, or yearly bills.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`account_id`** (`uuid`, Nullable): References `public.accounts(id) ON DELETE CASCADE`.
-*   **`category_id`** (`uuid`, Nullable): References `public.categories(id) ON DELETE CASCADE`.
-*   **`amount`** (`numeric`): Transaction cost.
-*   **`type`** (`text`): Constraint (`'income'` or `'expense'`).
-*   **`expense_nature`** (`text`, Nullable): Classification nature.
-*   **`note`** (`text`, Nullable): Bill description.
-*   **`frequency`** (`text`): Recurrence cadence (`'weekly'`, `'monthly'`, `'yearly'`).
-*   **`next_run_date`** (`date`): The next billing cycle date.
-*   **`is_active`** (`boolean`): Default `true`. If false, transaction cycle is suspended.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.saving_goals` (Savings Pots)
-Stores the goals, targets, and accumulated values of savings jars.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`name`** (`text`): Goal title (e.g. 'New Car Pot', 'Holiday').
-*   **`target_amount`** (`numeric`): Financial goal value.
-*   **`current_amount`** (`numeric`): Currently saved amount in £.
-*   **`target_date`** (`date`, Nullable): Date target.
-*   **`icon`** (`text`, Nullable): Custom icon representation.
-*   **`color`** (`text`, Nullable): Custom color hex identifier.
-*   **`is_shared`** (`boolean`): Default `false`. If true, is visible to partner.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
+- **Database Engine:** Supabase PostgreSQL 17 (`public` schema), UUID primary keys (`gen_random_uuid()`).
+- **Integer-Pence Financial Math:** Every monetary ledger/account/debt/budget/forecast table pairs human-readable `numeric` GBP (`£`) values with synchronized integer-pence `bigint` (`*_minor`) columns maintained by database triggers (`20260731190000_add_minor_unit_sync_triggers.sql`).
+- **Strict Row-Level Security (RLS):** Every table has RLS enabled and enforced via the caller's Supabase JWT injected into NestJS's request-scoped `SupabaseService`.
+  - **Household Sharing:** Linked partners share household-scoped rows (`scope IN ('shared', 'household')`, joint accounts, shared categories/budgets/goals/bills/debts) via `public.households` & `public.household_members`.
+  - **Strict Personal Privacy:** `scope = 'private'` rows and non-owner personal accounts remain invisible to linked partners; `public.user_ai_credentials` is strictly owner-only (`auth.uid() = user_id`, `REVOKE ALL FROM anon`) even inside a linked household.
+  - **Role Anti-Escalation:** `public.profiles.role` (`'super_admin' | 'user'`) is locked by `BEFORE INSERT OR UPDATE` trigger `trg_prevent_profile_role_self_escalation`, throwing PostgreSQL `42501` if any `authenticated` or `anon` session attempts to alter `role`.
 
 ---
 
-## ⚡ 3. Row-Level Security (RLS) & Triggers
+## 2. Complete Table Registry (29 Tables)
 
-### 🔄 Bidirectional Privacy Sync Trigger
-To prevent legacy `is_hidden` values from conflicting with the expanded `scope` column and causing update locks, the trigger function `public.sync_transaction_hidden_and_scope()` evaluates changes bidirectionally:
+### Core Identity, Profiles & Household Linking
+| Table | Purpose & Key Columns |
+| :--- | :--- |
+| **`public.profiles`** | Extends `auth.users`: `id`, `email`, `first_name`, `last_name`, `role` (`'super_admin' \| 'user'`, default `'user'`), `payday_day` (`1..31`), `minimum_safe_buffer`, `payday_weekend_adjustment` (`'none' \| 'previous_working_day' \| 'next_working_day'`), `reporting_cycle_mode` (`'payday' \| 'calendar'`), `show_ai_insights`, `ai_provider_order` (`text[]`), `ai_local_only` (`boolean`), `ai_tier_models` (`jsonb`), `selected_ai_model_id`, `theme_mode` (`'light' \| 'dark'`). Zero user preferences live in mobile local storage. |
+| **`public.households`** | Canonical couple/personal household container (`id`, `name`, `created_at`). |
+| **`public.household_members`** | Links users to their canonical household (`household_id`, `user_id`, `role`). |
+| **`public.profile_shares`** | Case-insensitive partner invite & linking workflow (`owner_id`, `shared_with_email`, `status`, `accepted_at`). |
+| **`public.user_ai_credentials`** | Strictly owner-only BYOK store (`user_id`, `provider` `'openai' \| 'gemini' \| 'ollama'`, `encrypted_secret` AES-256-GCM `v1:...`, `masked_preview`, `custom_base_url`, `connection_mode` `'direct_lan' \| 'backend_https'`, `last_tested_at`, `last_test_status`, `last_test_message`). |
 
-```sql
-CREATE OR REPLACE FUNCTION public.sync_transaction_hidden_and_scope()
-RETURNS trigger AS $$
-BEGIN
-  -- 1. Handle INSERT
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.scope = 'private' THEN
-      NEW.is_hidden := true;
-    ELSIF NEW.is_hidden = true THEN
-      NEW.scope := 'private';
-    ELSE
-      NEW.is_hidden := false;
-    END IF;
+### Accounts, Categories & Ledger
+| Table | Purpose & Key Columns |
+| :--- | :--- |
+| **`public.accounts`** | Bank/cash/savings/credit accounts: `balance`, `balance_minor`, `type`, `account_purpose` (`'spending' \| 'savings' \| 'emergency_fund' \| 'credit_card' \| 'investment'`), `institution` (`'hsbc' \| 'chase' \| 'revolut' \| 'lloyds' \| 'monzo' \| 'other'`), `credit_limit_minor`, `overdraft_limit_minor`, `is_joint`, `included_in_safe_to_spend`, `scope`. |
+| **`public.account_members`** | Explicit account ownership shares (`account_id`, `user_id`, `role` `'owner' \| 'joint_owner'`, `ownership_pct` `100` or `50`). |
+| **`public.account_shares`** | Legacy/auxiliary account sharing links synced with household access. |
+| **`public.account_types`** | Dynamic user/household account type lookup (`name`, `icon`). |
+| **`public.categories`** | Income & expense categories with case-insensitive deduplication (`name`, `type`, `icon`, `default_cost_nature`, `default_necessity`). |
+| **`public.expense_natures`** | Dynamic expense classifications (`one-off`, `recurring`, `essential`, `extra`, custom). |
+| **`public.transactions`** | Primary ledger: `account_id`, `transfer_to_account_id`, `category_id`, `amount`, `amount_minor`, `type` (`'expense' \| 'income' \| 'transfer' \| 'refund'`), `status` (`'pending' \| 'posted'`), `scope` (`'private' \| 'shared' \| 'household'`), `is_hidden` (trigger-synced), `responsibility_type` (`'personal' \| 'agreed_responsibility' \| 'reimbursable_split'`), `created_by_id`, `paid_by_id`, `linked_recurring_id`, `merchant_normalized`, `import_fingerprint`, `date`, `note`. |
+| **`public.transaction_allocations`** | Per-user integer-pence spending splits (`transaction_id`, `user_id`, `amount_minor`). Deferred constraint trigger ensures allocations sum strictly to `transactions.amount_minor`. |
+| **`public.settlements`** | Couple reimbursement settlements (`from_user_id`, `to_user_id`, `from_account_id`, `to_account_id`, `amount`, `amount_minor`, `note`, `settled_at`). |
 
-  -- 2. Handle UPDATE: Ensure lockless bidirectional checks
-  ELSIF TG_OP = 'UPDATE' THEN
-    IF NEW.scope IS DISTINCT FROM OLD.scope THEN
-      IF NEW.scope = 'private' THEN
-        NEW.is_hidden := true;
-      ELSE
-        NEW.is_hidden := false;
-      END IF;
-    ELSIF NEW.is_hidden IS DISTINCT FROM OLD.is_hidden THEN
-      IF NEW.is_hidden = true THEN
-        NEW.scope := 'private';
-      ELSE
-        IF NEW.scope = 'private' THEN
-          NEW.scope := 'shared';
-        END IF;
-      END IF;
-    END IF;
-  END IF;
+### Budgets, Income, Calendar & Savings
+| Table | Purpose & Key Columns |
+| :--- | :--- |
+| **`public.budgets`** | Standard monthly category limits (`category_id`, `amount`, `amount_minor`, `scope`, `household_id`). |
+| **`public.temporary_budget_plans`** | Holiday / temporary month override headers (`name`, `start_date`, `end_date`, `scope`, `safety_buffer_minor`, `savings_target_minor`, `status`) — never overwrites standard monthly budgets. |
+| **`public.temporary_budget_items`** | Category overrides inside a temporary plan (`plan_id`, `category_id`, `override_amount_minor`). |
+| **`public.income_sources`** | Recurring salary / side-income definitions (`name`, `amount_minor`, `frequency`, `pay_day`, `weekend_adjustment`, `scope`, `account_id`, `is_active`). |
+| **`public.recurring_transactions`** | Recurring bills, direct debits & standing orders (`name`, `amount_minor`, `frequency`, `next_due_date`, `day_of_month`, `account_id`, `category_id`, `scope`, `responsibility_type`, `is_active`). |
+| **`public.planned_events`** | Forward calendar entries across all 13 event types (expected bills, salaries, annual MOT/renewals, holiday spend, loan endings, promo expiries, transfers, reminders) (`title`, `event_type`, `event_date`, `amount_minor`, `direction`, `scope`, `status`, `account_id`). |
+| **`public.saving_goals`** | Personal & shared savings pots with resilience classification (`name`, `target_amount`, `current_amount`, `monthly_contribution_minor`, `is_shared`, `is_emergency_fund`, `target_date`, `account_id`). |
+| **`public.saving_goal_contributions`** | Explicit deposit & withdrawal history (`goal_id`, `user_id`, `amount_minor`, `direction` `'deposit' \| 'withdrawal'`, `reason`, `contributed_at`) supporting emergency-fund withdrawal tracking. |
 
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+### Debt Management, Forecasting, Statement Imports & Alerts
+| Table | Purpose & Key Columns |
+| :--- | :--- |
+| **`public.debts`** | Revolving credit cards & fixed-term loans (`name`, `lender`, `debt_type` `'credit_card' \| 'personal_loan' \| 'car_finance' \| 'bnpl' \| 'overdraft' \| 'other'`, `balance_minor`, `original_balance_minor`, `credit_limit_minor`, `apr_bps`, `minimum_payment_minor`, `planned_monthly_payment_minor`, `promo_apr_bps`, `promo_expiry_date`, `payoff_end_date`, `scope`, `status`). |
+| **`public.debt_payments`** | Recorded repayments linked to debts & optional funding accounts (`debt_id`, `amount_minor`, `payment_date`, `account_id`, `note`). |
+| **`public.financial_scenarios`** | Saved isolated What-If scenarios (`name`, `template_key`, `scope`, `assumptions` `jsonb`, `adjustments` `jsonb`, `horizon_months`) — never mutates real accounts/transactions unless explicitly converted to `planned_events`. |
+| **`public.statement_imports`** | UK bank statement upload batches (`account_id`, `institution` `'hsbc' \| 'chase' \| 'revolut' \| 'generic'`, `file_format` `'csv' \| 'pdf'`, `file_name`, `opening_balance_minor`, `closing_balance_minor`, `status`, `imported_count`, `duplicate_count`). |
+| **`public.statement_import_rows`** | Staged parsed rows (`import_id`, `row_index`, `tx_date`, `merchant_raw`, `merchant_normalized`, `amount_minor`, `type`, `suggested_category_id`, `fingerprint`, `duplicate_status`, `review_status`, `final_transaction_id`). |
+| **`public.financial_alerts`** | Deduplicated calm proactive notices (`alert_type`, `severity`, `title`, `message`, `dedupe_key`, `due_date`, `is_read`, `is_dismissed`, `metadata`). |
+| **`public.alert_preferences`** | Per-user alert threshold & toggle settings (`user_id`, `low_buffer_threshold_minor`, `promo_notice_days`, `bill_due_days`, `enable_promo_alerts`, `enable_overdraft_alerts`, `enable_emergency_withdrawal_alerts`, `enable_planned_event_alerts`). |
+
+---
+
+## 3. Critical Triggers & RPC Functions
+
+- **`public.update_account_balance()`:** Adjusts `accounts.balance` strictly for `status = 'posted'` rows: `expense` debits `account_id`; `income` and `refund` credit `account_id`; `transfer` atomically debits `account_id` and credits `transfer_to_account_id`, reversing cleanly on `UPDATE`, `DELETE`, or `pending ↔ posted` transitions.
+- **`public.sync_transaction_hidden_and_scope()`:** Keeps legacy `is_hidden` synchronized with `scope = 'private'`.
+- **`public.verify_transaction_allocations_total()`:** Deferred constraint trigger enforcing `SUM(transaction_allocations.amount_minor) = transactions.amount_minor` on expenses & refunds.
+- **`public.replace_transaction_allocations(p_transaction_id uuid, p_allocations jsonb)`:** `SECURITY INVOKER` atomic RPC replacing split allocations inside a single SQL transaction while enforcing caller RLS.
+- **`public.can_access_account(target_account_id uuid, usr_id uuid)`:** `SECURITY DEFINER` RLS helper preventing transfers targeting unauthorized accounts.
+- **`public.prevent_profile_role_self_escalation()`:** `BEFORE INSERT OR UPDATE` trigger preventing any `authenticated` or `anon` JWT from escalating `profiles.role`.
+
+---
+
+## 4. Migration Workflow
+
+```bash
+cd /Users/eduardobrito/Desktop/finance-app-backend
+supabase migration new <descriptive_snake_case_name>
+supabase db push --dry-run
+supabase db push --remote --yes
+supabase migration list
 ```
-
-### 📁 `public.households` (Canonical Households)
-Tracks canonical household units.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-
-### 📁 `public.household_members` (Household Membership Registry)
-Maps users explicitly to a household.
-*   **`household_id`** (`uuid`): References `public.households(id) ON DELETE CASCADE`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`role`** (`text`): Default `'member'`.
-*   **`joined_at`** (`timestamp with time zone`): Default `now()`.
-*   **Constraints**: Primary Key: `(household_id, user_id)`.
-
-### 📁 `public.account_members` (Account Access & Ownership Percentage)
-Determines explicit ownership percentage for bank accounts, preventing relative assumptions.
-*   **`account_id`** (`uuid`): References `public.accounts(id) ON DELETE CASCADE`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`role`** (`text`): Default `'owner'`.
-*   **`ownership_percentage`** (`integer`): Default `100` (e.g. 50 for joint, 100 for personal).
-*   **Constraints**: Primary Key: `(account_id, user_id)`.
-
-### 📁 `public.transaction_allocations` (Absolute Expense Splitting Ledger)
-Stores exact absolute allocations of expenses in database-level minor units (cents).
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`transaction_id`** (`uuid`): References `public.transactions(id) ON DELETE CASCADE`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`amount_minor`** (`bigint`): Explicit amount in pennies allocated to this user.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-*   **Constraints**: Unique composite: `unique(transaction_id, user_id)`. Enforced sum trigger.
-
-### 📁 `public.settlements` (Dedicated Debt Settlements Ledger)
-Tracks direct bank transfers or cash settlements to clear couples debt. Excluded from spending budgets and categories.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`from_user_id`** (`uuid`): Sender profile UUID. References `public.profiles(id) ON DELETE CASCADE`.
-*   **`to_user_id`** (`uuid`): Recipient profile UUID. References `public.profiles(id) ON DELETE CASCADE`.
-*   **`from_account_id`** (`uuid`, Nullable): Funding source account. References `public.accounts(id) ON DELETE SET NULL`.
-*   **`amount_minor`** (`bigint`): Transferred amount in pennies.
-*   **`settled_at`** (`timestamp with time zone`): Default `now()`.
-*   **`created_by_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **Constraints**: `CHECK (from_user_id <> to_user_id)`.
-
-### 📁 `public.account_types` (Dynamic Custom Account Types)
-Stores dynamic custom account types for assets.
-*   **`id`** (`uuid`, Primary Key): Default `gen_random_uuid()`.
-*   **`user_id`** (`uuid`): References `public.profiles(id) ON DELETE CASCADE`.
-*   **`name`** (`text`): Custom account type name.
-*   **`created_at`** (`timestamp with time zone`): Default `now()`.
-*   **Constraints**: Unique composite constraint: `unique(user_id, name)`.
-
----
-*Last Updated: 2026-07-31 (Absolute Couples Finance Migration and Dynamic Account Types complete)*

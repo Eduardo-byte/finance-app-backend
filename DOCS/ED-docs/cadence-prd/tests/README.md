@@ -1,8 +1,8 @@
-# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–13.5)
+# Cadence Backend — Master PRD Proof-of-Work Evidence Index (Phases 0–14 / Release v1.1.0)
 
 - **Updated:** 2026-12-09
-- **Branch:** `feat/13.5-super-admin-ai-governance-byok (branched off develop)`
-- **Completed PRD Scope Covered:** **49 / 49 completed backend-verified milestones** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B` + `Milestone 13.2` + `Milestone 13.3` + `Milestone 13.4` + `Milestone 13.5`)
+- **Branch:** `main` / `develop` (`v1.1.0` full PRD release)
+- **Completed PRD Scope Covered:** **100% of Master PRD** (`Phases 0–10` + `Milestone 11.1` + `Milestone 11.1B` + `Milestones 13.1–13.5` + `Phase 14` `14.1–14.3`)
 - **Automated Static & Unit Gate:** ESLint `0/0` · `nest build` clean · Jest **44/44 suites (327/327 tests)** in both UTC & `TZ=Europe/London`
 - **Live HTTP + Supabase Cloud RLS + Local Ollama Gate:** **`213/213` live checks PASSED (`0` failed, `0` leftover QA records, `0` unintended external cloud AI calls)**
 

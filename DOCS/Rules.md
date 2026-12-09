@@ -127,6 +127,8 @@ Do not put database queries, business logic, and UI logic all in the same place.
 - **MANDATORY LINTING**: You **MUST** run `npm run lint` after completing any task. The task is not considered complete unless linting passes with zero errors.
 - **NO Direct Supabase Queries in UI**: The frontend (React Native) must never query or mutate the database directly via the Supabase client (e.g., `supabase.from()`).
 - All frontend requests must be routed through the NestJS REST API endpoints.
+- **NO Local Storage for User Preferences**: All user preferences (`theme_mode`, `show_ai_insights`, `ai_provider_order`, `ai_local_only`, `ai_tier_models`, `selected_ai_model_id`, payday/buffer/cycle settings) persist in Supabase `public.profiles` via `GET/PUT /user/profile` (only auth JWT / biometric tokens use hardware-backed `expo-secure-store`).
+- **AI Governance & Zero Secret Leakage**: Server-hosted `OPENAI_API_KEY`, `GEMINI_API_KEY`, and home Mac Ollama hosts are locked strictly to `profiles.role = 'super_admin'`. Public `'user'` BYOK keys live in strictly owner-only RLS `public.user_ai_credentials`, encrypted with AES-256-GCM, never logged, and never returned in plaintext after save.
 - This ensures a single point of entry for auditing, centralized business logic, and consistent security enforcement.
 
 ---
@@ -146,7 +148,10 @@ Add or update tests when changing:
 - Critical UI behavior
 - Bug fixes where regression is possible
 
-Use the project’s existing test structure. -> /Users/eduardobrito/Desktop/finance-app-backend/test/scripts
+Use the project’s existing test structure:
+- Backend unit & acceptance tests: `finance-app-backend/test/unit/*.spec.ts` (run under both default TZ and `TZ=Europe/London`)
+- Backend live Supabase Cloud / RLS verification runners: `finance-app-backend/DOCS/ED-docs/cadence-prd/tests/<milestone>/`
+- Frontend unit & contract tests: `finance-app/src/tests/*.spec.ts` (Jest / `jest-expo`)
 
 Do not place tests randomly. Follow existing conventions.
 
@@ -311,9 +316,11 @@ Documentation should include:
 
 Whenever modifications are made to the code, the following reference files MUST be updated to ensure they remain the "source of truth":
 
-1.  📁 **`DOCS/backend_architecture.md` (finance-app-backend)**: Must be updated whenever a new file is added, a folder is restructured, or the backend logic flow changes.
-2.  📁 **`/Users/eduardobrito/Desktop/finance-app/DOCS/frontend_architecture.md`**: Must be updated whenever a new component, screen, or service is added to the frontend.
-3.  **`DOCS/AI_ARCHITECTURE_GUIDE.md`**: Consolidated mapping of AI components, 4-provider routing, ReAct loop mechanics, Draft Interception, Receipt Vision, and BYOK governance.
+1.  **`DOCS/backend_architecture.md` (`finance-app-backend`)**: Must be updated whenever a new file is added, a folder is restructured, or the backend logic flow changes.
+2.  **`DOCS/DATABASE_SCHEMA_GUIDE.md` (`finance-app-backend`)**: Must be updated whenever Supabase migrations add or modify tables, triggers, or RLS policies.
+3.  **`DOCS/AI_ARCHITECTURE_GUIDE.md` (`finance-app-backend`)**: Consolidated mapping of AI components, 4-provider routing, ReAct loop mechanics, Draft Interception, Receipt Vision, and BYOK governance.
+4.  **`DOCS/frontend_architecture.md` (`finance-app`)**: Must be updated whenever a new screen, modular component, native module, or service is added to the frontend.
+5.  **`DOCS/verification-protocol.md` (both repos)**: Mandatory automated + live end-to-end verification and proof-of-work evidence protocol.
 
 #### 📝 Mandatory Task Logging
 

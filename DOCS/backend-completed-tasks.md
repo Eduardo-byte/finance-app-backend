@@ -4138,3 +4138,28 @@ npx tsc --noEmit && npm test && npm run lint
 ### How to Test the Changes on the Frontend as a Software User and Human
 1. Because Milestone 14.1 is a documentation cleanup and consolidation pass with zero runtime source code changes, open Cadence on your phone or Android emulator and confirm **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, **Analytics**, and **Settings** continue loading and responding normally without any regressions.
 2. Open `finance-app-backend/DOCS/AI_ARCHITECTURE_GUIDE.md` in your editor to verify it now serves as the single up-to-date reference for Cadence's 4-provider AI routing, Draft Interception, Receipt Scanner, and BYOK security model.
+
+
+---
+
+## 2026-12-09 — Phase 14, Milestones 14.2 & 14.3: Core Docs Parity Sync, Dead-Code Cleanup & Release `v1.1.0` Verification
+
+### What Was Changed
+- **Milestone 14.2 — Documentation Sync:**
+  - Rewrote `DOCS/DATABASE_SCHEMA_GUIDE.md` to accurately document all 29 PostgreSQL tables, 37 Supabase migrations, integer-pence (`*_minor`) sync triggers, atomic `replace_transaction_allocations` RPC, `profiles.role` anti-escalation trigger, and owner-only `user_ai_credentials` RLS.
+  - Rewrote `DOCS/backend_architecture.md` to mirror all 25 controllers, 23 domain services, 18 repositories, 12 pure deterministic `src/utils/` engines, and `src/ai/` vertical slice.
+  - Updated `DOCS/Rules.md` to reflect zero local storage for user preferences, `super_admin` / BYOK key secrecy, and current test/evidence paths.
+- **Milestone 14.3 — Dead-Code Cleanup & Full Verification:**
+  - Deleted verified unused template file `src/exceptions/user/user.exception.ts` (zero references across source or tests).
+  - Updated `DOCS/ED-docs/cadence-prd/tests/README.md` to final `v1.1.0` release index.
+
+### Tests & Verification Results
+- `npm run lint`: **`0` errors, `0` warnings**
+- `npm run build` (`nest build`): **`0` errors**
+- `npm test && TZ=Europe/London npm test`: **`44/44` suites, `327/327` tests passed** (including all Section 19 exact-penny acceptance suites: `safe-to-spend-acceptance.spec.ts`, `forecast.service.spec.ts`, `temporary-budgets.service.spec.ts`).
+- Live Supabase Cloud & RLS evidence matrix across Phases 0–13.5: **`213/213` live checks PASSED, `0` leftover QA rows**.
+
+### How to Test the Changes on the Frontend as a Software User and Human
+1. In your **Render** dashboard for `finance-app-backend`, verify `AI_CREDENTIALS_ENCRYPTION_KEY` is added to Environment Variables (using the 64-hex value from your local `.env`), and wait for `main` auto-deploy to finish (`GET https://your-backend.onrender.com/health` → `200 OK`).
+2. Install the new **`Cadence v1.1.0`** preview APK on your Pixel 11 and Monica's Pixel 9a (or load the updated `preview` bundle in Expo Go).
+3. Open **Settings** and scroll to the footer: confirm it reads **`Cadence v1.1.0`**, confirm **`Super Admin · Managed AI Included`** appears under **AI Keys & Access**, and verify **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, and **Analytics** all load live GBP data smoothly.
