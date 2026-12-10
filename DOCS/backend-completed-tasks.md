@@ -4185,3 +4185,27 @@ npx tsc --noEmit && npm test && npm run lint
 1. Push `develop` and `main` so Render redeploys the hardened API (verify `AI_CREDENTIALS_ENCRYPTION_KEY` is set in Render; optionally set `ALLOW_PUBLIC_SIGNUP=false` if locking your personal server).
 2. Open Cadence on your Android phone (installed `v1.1.0` APK or Expo Go), sign in normally, verify **Dashboard**, **AI Assistant**, **Money Hub**, **Transactions**, and **Analytics** all load smoothly (confirming mobile-first CORS and global rate limits never block normal phone usage).
 3. Open **Settings → Security** and confirm **Change Password** continues working through `POST /auth/update-password`.
+
+
+---
+
+## 2026-12-10 — Milestone 15.1: Mac Local Ollama Default Model Alignment (`gemma4:latest`)
+
+### What Was Changed
+- **Backend Ollama Default & Catalog (`src/ai/core/models.ts`):**
+  - Updated `AI_MODELS.ollama.defaultModel` from `'gemma4:e4b'` to `'gemma4:latest'` and expanded `fallbackPair` to `['gemma4:latest', 'gemma4:12b', 'gemma4:e4b', 'gemma4:e2b']`.
+  - Added `ollama-gemma4-latest` (`Ollama Gemma 4`, `model: 'gemma4:latest'`, `isDefault: true`) first in the Ollama catalog section and shifted `ollama-gemma4-e4b` to a non-default edge option (`Local Edge 4B`).
+  - Updated `resolveOllamaFallbackModels()` so default/`gemma4:latest`/`gemma4` requests resolve cleanly across installed Gemma 4 variants while preserving backwards-compatible mutual `gemma4:e4b <-> gemma4:e2b` fallback.
+- **Environment Config (`.env.example` & local `.env`):** Updated `OLLAMA_MODEL=gemma4:latest`.
+- **Unit & Live Verification (`test/unit/ai-routing-fallback.spec.ts`, `DOCS/ED-docs/cadence-prd/tests/milestone-15-1/`):** Added regression assertions and repeatable live verification evidence proving `GET /ai/models` and `POST /ai/chat` default cleanly to `gemma4:latest`.
+
+### Tests & Verification Results
+- `npm run lint`: **`0` errors, `0` warnings** · `npm run build`: **`0` errors**
+- `npm test && TZ=Europe/London npm test`: **`45/45` suites, `331/331` tests passed**
+- Live Verification (`PORT=3979` + live Mac Ollama + isolated QA user): `GET /health` `200`, unauth `/ai/models` & `/ai/chat` `401`, `GET /ai/models` `200` (`defaultModel: "gemma4:latest"`, `reachable: true`, `4` installed models), live `POST /ai/chat` (`provider: "ollama"`) `201` (`modelUsed: "gemma4:latest"` in `13.0s`), uninstalled model `503`, **`qaProfilesLeft: 0`**.
+- Evidence committed under [`DOCS/ED-docs/cadence-prd/tests/milestone-15-1/`](./ED-docs/cadence-prd/tests/milestone-15-1/milestone-15-1-evidence.md).
+
+### How to Test the Changes on the Frontend as a Software User and Human
+1. Restart your local backend (`npm run build && node dist/main.js`) or deploy `develop` when ready, and make sure Ollama is running on your Mac (`ollama list` showing `gemma4:latest`).
+2. Open **Cadence → Settings → AI Provider Priority** and tap **Mac (Local Ollama) → Preferred model**: verify it displays **`Default (gemma4:latest)`**, **`Online (4)`**, the **`Gemma 4 (Latest)`** chip, and custom placeholder **`e.g. gemma4:latest`**.
+3. Open **AI Assistant**, select the **`Ollama Gemma 4`** chip (green dot) in the model selector bar, type a message (confirming the input box and Send button sit clearly above your Android keyboard), and send it — confirm `gemma4:latest` responds cleanly even when generation takes longer than `15` seconds.

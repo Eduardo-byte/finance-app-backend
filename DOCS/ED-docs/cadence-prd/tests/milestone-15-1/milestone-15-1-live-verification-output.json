@@ -1,0 +1,47 @@
+{
+  "milestone": "15.1",
+  "executedAt": "2026-12-10T13:04:30.680Z",
+  "baseUrl": "http://127.0.0.1:3979",
+  "checks": {
+    "health": {
+      "status": 200,
+      "ok": true
+    },
+    "unauthenticatedBlocked": {
+      "modelsStatus": 401,
+      "chatStatus": 401,
+      "ok": true
+    },
+    "aiModelsDiscovery": {
+      "status": 200,
+      "ollamaDefaultModel": "gemma4:latest",
+      "ollamaReachable": true,
+      "installedModelsCount": 4,
+      "installedModels": [
+        "qwen3.5:4b",
+        "gemma4:12b",
+        "gemma4:latest",
+        "gemma3:1b"
+      ],
+      "firstOllamaOption": "ollama-gemma4-latest",
+      "ok": true
+    },
+    "liveOllamaDefaultChat": {
+      "status": 201,
+      "providerUsed": "ollama",
+      "modelUsed": "gemma4:latest",
+      "durationMs": 13020,
+      "replyPreview": "Good afternoon; I'm here to assist you with your personal finances today.",
+      "ok": true
+    },
+    "uninstalledModelRejected503": {
+      "status": 503,
+      "message": "Model \"nonexistent-model:99b\" is not installed on your local Ollama host. Installed models: qwen3.5:4b, gemma4:12b, gemma4:latest, gemma3:1b. Run \"ollama pull nonexistent-model:99b\" or select one of your installed models above.",
+      "ok": true
+    }
+  },
+  "teardown": {
+    "qaUserDeleted": true,
+    "qaProfilesLeft": 0
+  }
+}

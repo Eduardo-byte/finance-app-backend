@@ -62,7 +62,7 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
   it('enforces Rule F16 active model catalog with zero deprecated models and expected defaults', () => {
     expect(AI_MODELS.openai.defaultModel).toBe('gpt-5.4-mini');
     expect(AI_MODELS.gemini.defaultModel).toBe('gemini-3.8-flash');
-    expect(AI_MODELS.ollama.defaultModel).toBe('gemma4:e4b');
+    expect(AI_MODELS.ollama.defaultModel).toBe('gemma4:latest');
     expect(DEFAULT_AI_PROVIDER_ORDER).toEqual([
       'openai',
       'gemini',
@@ -102,7 +102,17 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
       AI_MODEL_CATALOG.filter((m) => m.provider === 'ollama').map(
         (m) => m.model,
       ),
-    ).toEqual(['gemma4:e4b', 'gemma4:e2b', 'gemma4:12b', 'llama3.2:3b']);
+    ).toEqual([
+      'gemma4:latest',
+      'gemma4:12b',
+      'gemma4:e4b',
+      'gemma4:e2b',
+      'llama3.2:3b',
+    ]);
+    expect(
+      AI_MODEL_CATALOG.find((m) => m.provider === 'ollama' && m.isDefault)
+        ?.model,
+    ).toBe('gemma4:latest');
   });
 
   it('normalizes configurable 4-provider orders, enforces Local Only filtering, sanitizes tier models, and resolves Gemma 4 E4B <-> E2B pairs', () => {
@@ -162,6 +172,18 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
       ollama: 'qwen3:8b',
     });
 
+    expect(resolveOllamaFallbackModels()).toEqual([
+      'gemma4:latest',
+      'gemma4:12b',
+      'gemma4:e4b',
+      'gemma4:e2b',
+    ]);
+    expect(resolveOllamaFallbackModels('gemma4:latest')).toEqual([
+      'gemma4:latest',
+      'gemma4:12b',
+      'gemma4:e4b',
+      'gemma4:e2b',
+    ]);
     expect(resolveOllamaFallbackModels('gemma4:e4b')).toEqual([
       'gemma4:e4b',
       'gemma4:e2b',
@@ -173,6 +195,7 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(resolveOllamaFallbackModels('llama3.2:3b')).toEqual(['llama3.2:3b']);
     expect(resolveProviderForModel('gpt-5.4-pro')).toBe('openai');
     expect(resolveProviderForModel('gemini-4-neon')).toBe('gemini');
+    expect(resolveProviderForModel('gemma4:latest')).toBe('ollama');
     expect(resolveProviderForModel('gemma4:e4b')).toBe('ollama');
     expect(resolveProviderForModel('default')).toBeNull();
   });
@@ -366,6 +389,7 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
   it('maps GET /ai/models discovery response with dynamic Ollama tags and validates providerOrder via ValidationPipe', async () => {
     process.env.OPENAI_API_KEY = 'configured-test-key';
     delete process.env.GEMINI_API_KEY;
+    delete process.env.OLLAMA_MODEL;
 
     const mockOllama = {
       discoverStatus: jest.fn().mockResolvedValue({
@@ -396,6 +420,7 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(mapped.providers.openai.configured).toBe(true);
     expect(mapped.providers.gemini.configured).toBe(false);
     expect(mapped.providers.ollama.reachable).toBe(true);
+    expect(mapped.providers.ollama.defaultModel).toBe('gemma4:latest');
 
     const dynamicQwen = mapped.models.find((m) => m.model === 'qwen2.5:7b');
     expect(dynamicQwen).toBeDefined();
@@ -739,7 +764,7 @@ describe('Phase 9B, Milestone 9B.1 — Configurable AI Routing, Multi-Host Ollam
     expect(firstUnavailableIdx).toBeGreaterThan(lastAvailableIdx);
     expect(
       ollamaEntries.filter((m) => m.available).map((m) => m.model),
-    ).toEqual(['gemma4:12b', 'gemma4:latest', 'gemma3:1b']);
+    ).toEqual(['gemma4:latest', 'gemma4:12b', 'gemma3:1b']);
   });
 
   it('blocks paid cloud providers when localOnly is true and applies per-tier custom model overrides in Auto mode', async () => {
