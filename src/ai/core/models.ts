@@ -69,8 +69,13 @@ export const AI_MODELS = {
     defaultModel: 'gemini-3.8-flash',
   },
   ollama: {
-    defaultModel: 'gemma4:e4b',
-    fallbackPair: ['gemma4:e4b', 'gemma4:e2b'] as const,
+    defaultModel: 'gemma4:latest',
+    fallbackPair: [
+      'gemma4:latest',
+      'gemma4:12b',
+      'gemma4:e4b',
+      'gemma4:e2b',
+    ] as const,
   },
 } as const;
 
@@ -174,25 +179,16 @@ export const AI_MODEL_CATALOG: readonly AiCatalogModelEntry[] = [
     tier: 'Best',
     bestFor: 'Deep reasoning for multi-year forecasts and debt strategy',
   },
-  // Mac Local Ollama (Gemma 4 E4B <-> E2B + Desktop options)
+  // Mac Local Ollama (Gemma 4 Latest default + Desktop & Edge options)
   {
-    id: 'ollama-gemma4-e4b',
-    name: 'Ollama Gemma 4 E4B',
+    id: 'ollama-gemma4-latest',
+    name: 'Ollama Gemma 4',
     provider: 'ollama',
-    model: 'gemma4:e4b',
+    model: 'gemma4:latest',
     group: 'ollama',
     tier: 'Local Default',
-    bestFor: 'Private local Effective 4B on Mac mini / MBP (E4B <-> E2B)',
+    bestFor: 'Private local Gemma 4 default on Mac mini / MBP',
     isDefault: true,
-  },
-  {
-    id: 'ollama-gemma4-e2b',
-    name: 'Ollama Gemma 4 E2B',
-    provider: 'ollama',
-    model: 'gemma4:e2b',
-    group: 'ollama',
-    tier: 'Local Fast',
-    bestFor: 'Fast private local Effective 2B on Mac mini / MBP (E2B <-> E4B)',
   },
   {
     id: 'ollama-gemma4-12b',
@@ -202,6 +198,24 @@ export const AI_MODEL_CATALOG: readonly AiCatalogModelEntry[] = [
     group: 'ollama',
     tier: 'Local Desktop',
     bestFor: 'Desktop-grade local Gemma 4 reasoning on Mac mini / MBP',
+  },
+  {
+    id: 'ollama-gemma4-e4b',
+    name: 'Ollama Gemma 4 E4B',
+    provider: 'ollama',
+    model: 'gemma4:e4b',
+    group: 'ollama',
+    tier: 'Local Edge 4B',
+    bestFor: 'Private local Effective 4B on Mac mini / MBP (E4B <-> E2B)',
+  },
+  {
+    id: 'ollama-gemma4-e2b',
+    name: 'Ollama Gemma 4 E2B',
+    provider: 'ollama',
+    model: 'gemma4:e2b',
+    group: 'ollama',
+    tier: 'Local Fast',
+    bestFor: 'Fast private local Effective 2B on Mac mini / MBP (E2B <-> E4B)',
   },
   {
     id: 'ollama-llama3.2-3b',
@@ -348,7 +362,9 @@ export function sanitizeAiTierModels(raw: unknown): AiTierModelPreferences {
 }
 
 /**
- * Enforces mutual Gemma 4 E4B <-> E2B fallback when running local Ollama.
+ * Resolves local Ollama model fallback order:
+ * - Default `gemma4:latest` / `gemma4` falls through installed Gemma 4 variants
+ * - Explicit `gemma4:e4b` <-> `gemma4:e2b` keeps mutual edge-pair fallback
  */
 export function resolveOllamaFallbackModels(
   requestedModel?: string,
@@ -360,7 +376,10 @@ export function resolveOllamaFallbackModels(
       : defaultModel.trim() || AI_MODELS.ollama.defaultModel;
 
   const lower = raw.toLowerCase();
-  if (lower === 'gemma4:e4b' || lower === 'gemma4') {
+  if (lower === 'gemma4:latest' || lower === 'gemma4') {
+    return ['gemma4:latest', 'gemma4:12b', 'gemma4:e4b', 'gemma4:e2b'];
+  }
+  if (lower === 'gemma4:e4b') {
     return ['gemma4:e4b', 'gemma4:e2b'];
   }
   if (lower === 'gemma4:e2b') {
